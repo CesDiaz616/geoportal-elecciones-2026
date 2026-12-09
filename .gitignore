@@ -1,0 +1,19 @@
+node_modules/
+.next/
+dist/
+.venv/
+__pycache__/
+.env
+.env.*
+!.env.example
+.vercel/
+/capas/
+/respaldos/
+GUIA_GEOPORTAL*.md
+FICHA_PROYECTO.md
+CREDENCIALES*.md
+# Datos originales en la raiz (no se publican)
+*.gpkg
+*.gpkg-wal
+*.gpkg-shm
+*.csv
