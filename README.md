@@ -97,6 +97,9 @@ Dignidades: 17 prefecto, 18 alcalde, 22 junta parroquial rural.
 
 ## Publicación
 
-Pendiente. Ver la guía A (secciones 8 a 10) para GitHub y Vercel. Antes de
-publicar: aplicar migraciones, cargar datos, definir `DATABASE_URL` en Vercel y
-verificar `npm run build`.
+Repositorio en GitHub (privado):
+`https://github.com/CesDiaz616/geoportal-elecciones-2026`.
+
+El despliegue web sigue pendiente. Ver la guía A (secciones 8 a 10) para
+Vercel. Antes de publicar: aplicar migraciones, cargar datos, definir
+`DATABASE_URL` en Vercel y verificar `npm run build`.
