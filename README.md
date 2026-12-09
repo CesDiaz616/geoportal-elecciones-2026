@@ -16,13 +16,6 @@ prefectos por provincia y el desempeño de las organizaciones políticas.
   el ranking completo por votos absolutos.
 - API propia sobre PostgreSQL + PostGIS; el navegador nunca recibe credenciales.
 
-## Documentación
-
-- `PROCESO.md`: bitácora completa del montaje (datos, base, API, frontend,
-  pruebas y pendientes).
-- `ARQUITECTURA.md`: decisiones técnicas y estado del proyecto.
-- `FICHA_PROYECTO.md`: datos operativos locales (no se versiona).
-
 ## Estructura
 
 ```
@@ -35,8 +28,7 @@ Elecciones/
 │   ├── cargar_datos.py    Carga el GeoPackage en PostGIS
 │   └── requirements.txt
 ├── web/                   Sitio Next.js + Leaflet
-├── PROCESO.md             Bitácora del montaje
-└── ARQUITECTURA.md        Decisiones y estado del proyecto
+└── (documentación local no versionada)
 ```
 
 ## Requisitos

@@ -11,6 +11,8 @@ __pycache__/
 /respaldos/
 GUIA_GEOPORTAL*.md
 FICHA_PROYECTO.md
+ARQUITECTURA.md
+PROCESO.md
 CREDENCIALES*.md
 # Datos originales en la raiz (no se publican)
 *.gpkg
