@@ -47,12 +47,30 @@ export default function Geoportal() {
   const [detalleError, setDetalleError] = useState<string | null>(null);
   const [reintento, setReintento] = useState(0);
 
+  // Cambiar de dignidad reinicia la vista y dispara la carga.
+  const cambiarDignidad = useCallback(
+    (valor: number) => {
+      if (valor === dignidad) return;
+      setDignidad(valor);
+      setCargando(true);
+      setError(null);
+      setSeleccionado(null);
+      setDetalle(null);
+      setDetalleError(null);
+      setDetalleCargando(false);
+    },
+    [dignidad],
+  );
+
+  const reintentar = useCallback(() => {
+    setCargando(true);
+    setError(null);
+    setReintento((n) => n + 1);
+  }, []);
+
   // Datos del tablero: mapa, totales, territorios y organizaciones.
   useEffect(() => {
     const ctrl = new AbortController();
-    setCargando(true);
-    setError(null);
-    setSeleccionado(null);
 
     (async () => {
       try {
@@ -83,15 +101,8 @@ export default function Geoportal() {
 
   // Detalle del territorio elegido.
   useEffect(() => {
-    if (!seleccionado) {
-      setDetalle(null);
-      setDetalleError(null);
-      return;
-    }
+    if (!seleccionado) return;
     const ctrl = new AbortController();
-    setDetalle(null);
-    setDetalleError(null);
-    setDetalleCargando(true);
 
     fetch(`/api/territorio/${encodeURIComponent(seleccionado)}?dignidad=${dignidad}`, {
       signal: ctrl.signal,
@@ -116,15 +127,27 @@ export default function Geoportal() {
     return () => ctrl.abort();
   }, [seleccionado, dignidad]);
 
+  const seleccionar = useCallback((id: string) => {
+    setSeleccionado(id);
+    setDetalle(null);
+    setDetalleError(null);
+    setDetalleCargando(true);
+  }, []);
+
+  const cerrarDetalle = useCallback(() => {
+    setSeleccionado(null);
+    setDetalle(null);
+    setDetalleError(null);
+    setDetalleCargando(false);
+  }, []);
+
   useEffect(() => {
     const alEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSeleccionado(null);
+      if (e.key === "Escape") cerrarDetalle();
     };
     window.addEventListener("keydown", alEscape);
     return () => window.removeEventListener("keydown", alEscape);
-  }, []);
-
-  const seleccionar = useCallback((id: string) => setSeleccionado(id), []);
+  }, [cerrarDetalle]);
 
   const corte = useMemo(() => {
     const ultimo = resumen?.cortes?.[resumen.cortes.length - 1];
@@ -153,7 +176,7 @@ export default function Geoportal() {
                 <button
                   key={d.valor}
                   type="button"
-                  onClick={() => setDignidad(d.valor)}
+                  onClick={() => cambiarDignidad(d.valor)}
                   className={`rounded-md px-3 py-1.5 transition ${
                     dignidad === d.valor
                       ? "bg-slate-900 font-semibold text-white shadow-sm"
@@ -207,7 +230,7 @@ export default function Geoportal() {
                 <p className="text-sm text-slate-700">{error}</p>
                 <button
                   type="button"
-                  onClick={() => setReintento((n) => n + 1)}
+                  onClick={reintentar}
                   className="mt-3 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white"
                 >
                   Reintentar
@@ -227,7 +250,7 @@ export default function Geoportal() {
               detalle={detalle}
               cargando={detalleCargando}
               error={detalleError}
-              onCerrar={() => setSeleccionado(null)}
+              onCerrar={cerrarDetalle}
             />
           ) : (
             <>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { FeatureCollection, Geometry } from "geojson";
 import type * as Leaflet from "leaflet";
 import { colorEscala, colorOrganizacion } from "@/lib/colores";
@@ -21,6 +21,14 @@ const LIMITES_ECUADOR: Leaflet.LatLngBoundsExpression = [
   [1.8, -75.0],
 ];
 
+const suscribirEscritorio = (alCambiar: () => void) => {
+  const mq = window.matchMedia("(min-width: 1024px)");
+  mq.addEventListener("change", alCambiar);
+  return () => mq.removeEventListener("change", alCambiar);
+};
+const leerEscritorio = () => window.matchMedia("(min-width: 1024px)").matches;
+const leerServidor = () => false;
+
 function colorMetrica(
   p: PropiedadesMapa,
   metrica: Metrica,
@@ -38,16 +46,15 @@ export default function Mapa({ datos, metrica, seleccionado, onSeleccionar }: Pr
   const LRef = useRef<typeof import("leaflet") | null>(null);
   const claveVista = useRef("");
   const [listo, setListo] = useState(false);
-  const [leyendaAbierta, setLeyendaAbierta] = useState(false);
-
-  // En escritorio la leyenda arranca abierta; en celular, cerrada.
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1024px)");
-    setLeyendaAbierta(mq.matches);
-    const alCambiar = (e: MediaQueryListEvent) => setLeyendaAbierta(e.matches);
-    mq.addEventListener("change", alCambiar);
-    return () => mq.removeEventListener("change", alCambiar);
-  }, []);
+  // La leyenda arranca abierta en escritorio y cerrada en celular; el clic
+  // del usuario manda a partir de ahí.
+  const pantallaAncha = useSyncExternalStore(
+    suscribirEscritorio,
+    leerEscritorio,
+    leerServidor,
+  );
+  const [leyendaManual, setLeyendaManual] = useState<boolean | null>(null);
+  const leyendaAbierta = leyendaManual ?? pantallaAncha;
 
   // Inicializa el mapa una sola vez (Leaflet necesita el navegador).
   useEffect(() => {
@@ -212,7 +219,7 @@ export default function Mapa({ datos, metrica, seleccionado, onSeleccionar }: Pr
       <div className="absolute left-3 top-3 z-[500] flex max-w-[calc(100%-7.5rem)] flex-col items-start">
         <button
           type="button"
-          onClick={() => setLeyendaAbierta((v) => !v)}
+          onClick={() => setLeyendaManual(!leyendaAbierta)}
           className="rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1 text-[11px] font-medium text-slate-600 shadow-sm backdrop-blur transition hover:text-slate-900"
           aria-expanded={leyendaAbierta}
         >
