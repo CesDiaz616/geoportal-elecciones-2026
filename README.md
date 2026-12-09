@@ -12,6 +12,8 @@ prefectos por provincia y el desempeño de las organizaciones políticas.
   territorios; ranking de los más votados y de victorias por organización.
 - Tabla de territorios con búsqueda y orden, y ficha de detalle con todos los
   candidatos y los totales del territorio.
+- Pestaña **Más votados** con el alcalde o prefecto que obtuvo más votos y
+  el ranking completo por votos absolutos.
 - API propia sobre PostgreSQL + PostGIS; el navegador nunca recibe credenciales.
 
 ## Documentación

@@ -6,6 +6,7 @@ import Mapa, { type Metrica } from "@/components/Mapa";
 import PanelResumen from "@/components/PanelResumen";
 import PanelTerritorios from "@/components/PanelTerritorios";
 import PanelOrganizaciones from "@/components/PanelOrganizaciones";
+import PanelMasVotados from "@/components/PanelMasVotados";
 import Detalle from "@/components/Detalle";
 import type {
   DetalleTerritorio,
@@ -15,7 +16,7 @@ import type {
   TerritorioTop,
 } from "@/lib/tipos";
 
-type Tab = "resumen" | "territorios" | "organizaciones";
+type Tab = "resumen" | "territorios" | "organizaciones" | "votados";
 
 const DIGNIDADES = [
   { valor: 18, texto: "Alcaldes" },
@@ -77,7 +78,7 @@ export default function Geoportal() {
         const respuestas = await Promise.all([
           fetch(`/api/mapa?dignidad=${dignidad}`, { signal: ctrl.signal }),
           fetch(`/api/resumen?dignidad=${dignidad}`, { signal: ctrl.signal }),
-          fetch(`/api/top?dignidad=${dignidad}&limite=500`, { signal: ctrl.signal }),
+          fetch(`/api/top?dignidad=${dignidad}&orden=votos&limite=500`, { signal: ctrl.signal }),
           fetch(`/api/organizaciones?dignidad=${dignidad}`, { signal: ctrl.signal }),
         ]);
         if (respuestas.some((r) => !r.ok)) throw new Error("La API respondio con error");
@@ -254,10 +255,14 @@ export default function Geoportal() {
             />
           ) : (
             <>
-              <nav className="flex shrink-0 border-b border-slate-200 bg-white px-2" aria-label="Secciones">
+              <nav
+                className="flex shrink-0 overflow-x-auto border-b border-slate-200 bg-white px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                aria-label="Secciones"
+              >
                 {(
                   [
                     ["resumen", "Resumen"],
+                    ["votados", "Más votados"],
                     ["territorios", "Territorios"],
                     ["organizaciones", "Organizaciones"],
                   ] as const
@@ -266,7 +271,7 @@ export default function Geoportal() {
                     key={valor}
                     type="button"
                     onClick={() => setTab(valor)}
-                    className={`relative px-3 py-2.5 text-[13px] transition ${
+                    className={`relative shrink-0 whitespace-nowrap px-3 py-2.5 text-[13px] transition ${
                       tab === valor
                         ? "font-semibold text-slate-900"
                         : "text-slate-500 hover:text-slate-800"
@@ -294,6 +299,14 @@ export default function Geoportal() {
                       onSeleccionar={seleccionar}
                     />
                   </div>
+                ) : null}
+
+                {tab === "votados" ? (
+                  <PanelMasVotados
+                    territorios={territorios}
+                    dignidad={dignidad}
+                    onSeleccionar={seleccionar}
+                  />
                 ) : null}
 
                 {tab === "territorios" ? (
