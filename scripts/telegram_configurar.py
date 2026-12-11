@@ -1,18 +1,24 @@
 """
-Configura el webhook del bot de Telegram y muestra el enlace de invitacion.
+Prepara y configura el bot de Telegram para los avisos de impugnaciones.
 
 Uso:
+    # 1. Genera el secreto y el codigo si faltan y muestra el enlace
+    .\\.venv\\Scripts\\python scripts\\telegram_configurar.py --generar
+
+    # 2. Despues de cargar las variables en Vercel y desplegar:
     .\\.venv\\Scripts\\python scripts\\telegram_configurar.py
+
+    # Para quitar el webhook:
     .\\.venv\\Scripts\\python scripts\\telegram_configurar.py --quitar
 
-Lee las variables de web/.env.local (o del archivo indicado con --env):
+Lee y completa web/.env.local (o el archivo indicado con --env):
     TELEGRAM_BOT_TOKEN=...
     TELEGRAM_WEBHOOK_SECRET=...
     TELEGRAM_START_CODE=...
     SITIO_URL=https://geoportal-elecciones-2026-nu.vercel.app
 
-El token nunca se imprime. Este script no lo pide por chat: cada persona lo
-escribe en su propio archivo, que Git ignora.
+El token nunca se imprime. El secreto tampoco: solo se escribe en el archivo.
+El enlace de invitacion si se muestra, porque esta pensado para compartirlo.
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import secrets
 import sys
 import urllib.error
 import urllib.request
@@ -46,6 +53,30 @@ def leer_env(ruta: Path) -> dict[str, str]:
         clave, valor = limpia.split("=", 1)
         datos[clave.strip()] = valor.strip().strip('"').strip("'")
     return datos
+
+
+def guardar_valores(ruta: Path, cambios: dict[str, str]) -> None:
+    """Reemplaza las claves existentes o las agrega al final, sin duplicar."""
+    pendientes = dict(cambios)
+    salida: list[str] = []
+
+    for linea in ruta.read_text(encoding="utf-8").splitlines():
+        limpia = linea.strip()
+        if limpia and not limpia.startswith("#") and "=" in linea:
+            clave = linea.split("=", 1)[0].strip()
+            if clave in pendientes:
+                salida.append(f"{clave}={pendientes.pop(clave)}")
+                continue
+        salida.append(linea)
+
+    if pendientes:
+        if salida and salida[-1].strip():
+            salida.append("")
+        salida.append("# Telegram")
+        for clave, valor in pendientes.items():
+            salida.append(f"{clave}={valor}")
+
+    ruta.write_text("\n".join(salida) + "\n", encoding="utf-8")
 
 
 def llamar(token: str, metodo: str, datos: dict | None = None) -> dict:
@@ -79,6 +110,11 @@ def main() -> None:
         help="Archivo con las variables (por defecto web/.env.local).",
     )
     analizador.add_argument(
+        "--generar",
+        action="store_true",
+        help="Genera secreto y codigo si faltan, sin tocar el webhook.",
+    )
+    analizador.add_argument(
         "--quitar",
         action="store_true",
         help="Elimina el webhook configurado.",
@@ -88,7 +124,10 @@ def main() -> None:
     env = leer_env(opciones.env)
     token = env.get("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
-        sys.exit("Falta TELEGRAM_BOT_TOKEN en el archivo de entorno.")
+        sys.exit(
+            "Falta TELEGRAM_BOT_TOKEN en web/.env.local.\n"
+            "Crealo en @BotFather y pegalo ahi; no lo compartas por chat."
+        )
 
     bot = llamar(token, "getMe").get("result", {})
     usuario = str(bot.get("username", "")).strip()
@@ -99,6 +138,23 @@ def main() -> None:
         llamar(token, "deleteWebhook", {"drop_pending_updates": False})
         print(f"Webhook eliminado para @{usuario}.")
         return
+
+    # Completa lo que falte sin tocar el token.
+    cambios: dict[str, str] = {}
+    if not env.get("TELEGRAM_WEBHOOK_SECRET", "").strip():
+        cambios["TELEGRAM_WEBHOOK_SECRET"] = secrets.token_urlsafe(32)
+    if not env.get("TELEGRAM_START_CODE", "").strip():
+        cambios["TELEGRAM_START_CODE"] = f"gp26-{secrets.token_hex(3)}"
+    if not env.get("SITIO_URL", "").strip():
+        cambios["SITIO_URL"] = SITIO_POR_DEFECTO
+
+    if cambios:
+        guardar_valores(opciones.env, cambios)
+        env.update(cambios)
+        print(
+            "Se agregaron a "
+            f"{opciones.env}: {', '.join(cambios)}."
+        )
 
     secreto = env.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
     codigo = env.get("TELEGRAM_START_CODE", "").strip()
@@ -116,6 +172,20 @@ def main() -> None:
         )
     if not sitio.startswith("https://"):
         sys.exit("SITIO_URL debe empezar con https:// (Telegram lo exige).")
+
+    enlace = f"https://t.me/{usuario}?start={codigo}"
+
+    if opciones.generar:
+        print()
+        print(f"Bot: @{usuario}")
+        print("Enlace para compartir con el equipo:")
+        print(enlace)
+        print()
+        print("Falta configurar el webhook. Copia estas variables a Vercel")
+        print("(Production y Preview), vuelve a desplegar y ejecuta este")
+        print("script sin --generar:")
+        print("  TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_START_CODE")
+        return
 
     webhook = f"{sitio}/api/telegram/webhook"
     llamar(
@@ -137,8 +207,6 @@ def main() -> None:
         print(f"Ultimo error de Telegram: {info['last_error_message']}")
     if info.get("pending_update_count"):
         print(f"Actualizaciones pendientes: {info['pending_update_count']}")
-
-    enlace = f"https://t.me/{usuario}?start={codigo}"
     print()
     print("Enlace para compartir con el equipo:")
     print(enlace)
