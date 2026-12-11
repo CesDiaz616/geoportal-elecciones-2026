@@ -102,9 +102,10 @@ export async function POST(request: Request) {
       await enviarMensaje(
         id,
         "Listo. Desde ahora recibirás aquí un aviso cuando se registre una " +
-          "impugnación de prefecto o alcalde.\n\n" +
-          "El aviso incluye el folio, el territorio y el tipo de solicitud; " +
-          "el detalle, el nombre y el contacto quedan solo en la base.\n\n" +
+          "impugnación de prefecto o alcalde y cuando alguien la valide.\n\n" +
+          "El aviso de alta incluye el folio, el territorio y el tipo; el de " +
+          "validación, el estado y la respuesta pública. El detalle, el nombre " +
+          "y el contacto quedan solo en la base.\n\n" +
           AYUDA,
       );
       return NextResponse.json({ ok: true });
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
       await enviarMensaje(
         id,
         activa
-          ? "Tus avisos están activos: recibirás un mensaje por cada impugnación nueva."
+          ? "Tus avisos están activos: recibirás un mensaje por cada impugnación nueva y por cada validación."
           : "No tienes avisos activos. Usa el enlace de invitación del equipo para activarlos.",
       );
       return NextResponse.json({ ok: true });

@@ -83,7 +83,7 @@ export async function suscripcionActiva(chatId: number): Promise<boolean> {
   return fila?.activo === true;
 }
 
-type AvisoImpugnacion = {
+type AvisoBase = {
   folio: string;
   dignidad: string;
   nivel: string;
@@ -93,7 +93,16 @@ type AvisoImpugnacion = {
   candidato: string | null;
   organizacion: string | null;
   tipo: string;
+};
+
+type AvisoImpugnacion = AvisoBase & {
   creado_en: string | Date;
+};
+
+type AvisoCambio = AvisoBase & {
+  estado: string;
+  respuesta: string | null;
+  actualizado_en: string | Date;
 };
 
 const TIPOS: Record<string, string> = {
@@ -102,6 +111,13 @@ const TIPOS: Record<string, string> = {
   recuento: "Solicitud de recuento",
   nulidad: "Nulidad de votos",
   otra: "Otra observación",
+};
+
+const ESTADOS: Record<string, string> = {
+  recibida: "Recibida",
+  en_revision: "En revisión",
+  aceptada: "Aceptada",
+  rechazada: "Rechazada",
 };
 
 const FECHA = new Intl.DateTimeFormat("es-EC", {
@@ -113,14 +129,55 @@ const FECHA = new Intl.DateTimeFormat("es-EC", {
   timeZone: "America/Guayaquil",
 });
 
-function lugar(a: AvisoImpugnacion): string {
+function lugar(a: AvisoBase): string {
   if (a.nivel === "CANTON" && a.provincia) {
     return `${a.territorio} · ${a.provincia}`;
   }
   return a.territorio;
 }
 
-function textoAviso(a: AvisoImpugnacion): string {
+function fechaTexto(valor: string | Date): string | null {
+  const fecha = new Date(valor);
+  return Number.isNaN(fecha.getTime()) ? null : FECHA.format(fecha);
+}
+
+/** Chats suscritos mas el chat fijo del responsable, si esta configurado. */
+async function destinatarios(): Promise<string[]> {
+  const lista = new Set<string>();
+
+  try {
+    const suscriptores = await filas<{ chat_id: string }>(
+      `select chat_id::text
+         from elecciones.telegram_suscripciones
+        where activo = true`,
+    );
+    for (const s of suscriptores) lista.add(s.chat_id);
+  } catch {
+    console.error("telegram: no se pudieron leer las suscripciones");
+  }
+
+  const fijo = process.env.TELEGRAM_CHAT_ID?.trim();
+  if (fijo) lista.add(fijo);
+
+  return [...lista];
+}
+
+/** Envia el mismo texto a todos los destinatarios, en grupos pequenos. */
+async function avisar(texto: string): Promise<void> {
+  if (!telegramConfigurado()) return;
+
+  const lista = await destinatarios();
+  if (lista.length === 0) return;
+
+  // Envios en grupos pequenos para no disparar el limite de Telegram.
+  for (let i = 0; i < lista.length; i += 5) {
+    await Promise.all(
+      lista.slice(i, i + 5).map((chatId) => enviarMensaje(chatId, texto)),
+    );
+  }
+}
+
+function textoAlta(a: AvisoImpugnacion): string {
   const lineas = [
     "Nueva impugnación registrada",
     "",
@@ -136,15 +193,45 @@ function textoAviso(a: AvisoImpugnacion): string {
     );
   }
 
-  const fecha = new Date(a.creado_en);
-  if (!Number.isNaN(fecha.getTime())) {
-    lineas.push(`Recibida: ${FECHA.format(fecha)}`);
-  }
+  const fecha = fechaTexto(a.creado_en);
+  if (fecha) lineas.push(`Recibida: ${fecha}`);
 
   lineas.push(
     "",
     "El detalle, el nombre y el contacto están solo en la base.",
     "Revisa el caso en Supabase.",
+  );
+
+  return lineas.join("\n");
+}
+
+function textoCambio(a: AvisoCambio): string {
+  const resuelta = a.estado === "aceptada" || a.estado === "rechazada";
+  const lineas = [
+    resuelta ? "Impugnación validada" : "Impugnación actualizada",
+    "",
+    `Folio: ${a.folio}`,
+    `Dignidad: ${a.dignidad}`,
+    `Territorio: ${lugar(a)}`,
+    `Estado: ${ESTADOS[a.estado] ?? a.estado}`,
+  ];
+
+  if (a.candidato) {
+    lineas.push(
+      `Candidato: ${a.candidato}${a.organizacion ? ` · ${a.organizacion}` : ""}`,
+    );
+  }
+
+  if (a.respuesta) {
+    lineas.push("", `Respuesta pública: ${a.respuesta}`);
+  }
+
+  const fecha = fechaTexto(a.actualizado_en);
+  if (fecha) lineas.push("", `Actualizada: ${fecha}`);
+
+  lineas.push(
+    "",
+    "El detalle, el nombre y el contacto están solo en la base.",
   );
 
   return lineas.join("\n");
@@ -158,33 +245,15 @@ function textoAviso(a: AvisoImpugnacion): string {
 export async function notificarNuevaImpugnacion(
   aviso: AvisoImpugnacion,
 ): Promise<void> {
-  if (!telegramConfigurado()) return;
+  await avisar(textoAlta(aviso));
+}
 
-  const destinatarios = new Set<string>();
-
-  try {
-    const suscriptores = await filas<{ chat_id: string }>(
-      `select chat_id::text
-         from elecciones.telegram_suscripciones
-        where activo = true`,
-    );
-    for (const s of suscriptores) destinatarios.add(s.chat_id);
-  } catch {
-    console.error("telegram: no se pudieron leer las suscripciones");
-  }
-
-  const fijo = process.env.TELEGRAM_CHAT_ID?.trim();
-  if (fijo) destinatarios.add(fijo);
-
-  if (destinatarios.size === 0) return;
-
-  const texto = textoAviso(aviso);
-  const lista = [...destinatarios];
-
-  // Envios en grupos pequenos para no disparar el limite de Telegram.
-  for (let i = 0; i < lista.length; i += 5) {
-    await Promise.all(
-      lista.slice(i, i + 5).map((chatId) => enviarMensaje(chatId, texto)),
-    );
-  }
+/**
+ * Avisa cuando una impugnacion cambia de estado o recibe respuesta publica.
+ * Lo llama la base mediante /api/telegram/validacion, no el navegador.
+ */
+export async function notificarCambioImpugnacion(
+  aviso: AvisoCambio,
+): Promise<void> {
+  await avisar(textoCambio(aviso));
 }

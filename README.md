@@ -26,7 +26,7 @@ prefectos por provincia y el desempeño de las organizaciones políticas.
 Elecciones/
 ├── capas/                 Datos originales (gpkg y csv). No van a Git.
 ├── db/
-│   ├── migrations/        SQL numerado: 001_esquema, 002_funciones, 003_impugnaciones, 004_telegram
+│   ├── migrations/        SQL numerado: 001 a 005 (esquema, impugnaciones, Telegram)
 │   └── aplicar.py         Aplica migraciones pendientes
 ├── scripts/
 │   ├── cargar_datos.py    Carga el GeoPackage en PostGIS
@@ -113,13 +113,19 @@ update elecciones.impugnaciones
  where folio = 'IMP-2026-00001';
 ```
 
-Al cambiar `estado` o `respuesta`, el trigger actualiza `actualizado_en`.
+Al cambiar `estado` o `respuesta`, el trigger actualiza `actualizado_en` y la
+base envía un aviso de Telegram a los suscritos (ver la sección siguiente).
 
 ## Avisos por Telegram
 
-Cada impugnación nueva se avisa a los chats suscritos. El mensaje incluye
-folio, dignidad, territorio, candidato, tipo y fecha; **no** incluye el
-detalle, el nombre ni el contacto.
+Hay dos avisos:
+
+- **Alta**: cuando se registra una impugnación. Incluye folio, dignidad,
+  territorio, candidato, tipo y fecha.
+- **Validación**: cuando alguien cambia el estado o la respuesta en Supabase.
+  Incluye el estado y la respuesta pública.
+
+Ningún aviso incluye el detalle, el nombre, el contacto ni el hash de IP.
 
 1. Crea el bot con **@BotFather** (`/newbot`). Guarda el token únicamente en
    `web/.env.local`; nunca lo pegues en un chat, un correo o un commit. Si se
@@ -131,28 +137,30 @@ detalle, el nombre ni el contacto.
    SITIO_URL=https://geoportal-elecciones-2026-nu.vercel.app
    ```
 
-3. Genera el secreto, el código de invitación y el enlace:
+3. Genera los secretos, el código de invitación y el enlace:
 
    ```powershell
    .\.venv\Scripts\python scripts\telegram_configurar.py --generar
    ```
 
-   El script completa `TELEGRAM_WEBHOOK_SECRET` y `TELEGRAM_START_CODE` en
-   `web/.env.local` sin imprimirlos, y muestra el enlace
-   `https://t.me/<usuario>?start=<código>`.
-4. Copia `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` y
-   `TELEGRAM_START_CODE` en las variables de Vercel (Production y Preview) y
-   vuelve a desplegar.
-5. Configura el webhook:
+   El script completa `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_AVISOS_SECRET` y
+   `TELEGRAM_START_CODE` en `web/.env.local` sin imprimirlos, y muestra el
+   enlace `https://t.me/<usuario>?start=<código>`.
+4. Copia `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`,
+   `TELEGRAM_AVISOS_SECRET` y `TELEGRAM_START_CODE` en las variables de Vercel
+   (Production y Preview) y vuelve a desplegar.
+5. Configura el webhook y la base:
 
    ```powershell
    .\.venv\Scripts\python scripts\telegram_configurar.py
    ```
 
-   Comprueba `getWebhookInfo` y vuelve a mostrar el enlace.
+   El script llama a `setWebhook`, comprueba `getWebhookInfo`, guarda
+   `TELEGRAM_AVISOS_SECRET` en Supabase Vault y el sitio en
+   `elecciones.telegram_config`, y vuelve a mostrar el enlace.
 6. Comparte ese enlace con el equipo. Al pulsarlo y pulsar **Iniciar**, el bot
    guarda el `chat_id` en `elecciones.telegram_suscripciones`; desde ese momento
-   recibe los avisos.
+   recibe los dos avisos.
 7. Comandos del bot: `/estado` y `/stop`. Para volver a activar los avisos, se
    abre otra vez el enlace.
 
@@ -160,10 +168,19 @@ La tabla tiene RLS activo y sin permisos para `anon` ni `authenticated`; solo
 la API con `DATABASE_URL` la lee. El webhook exige la cabecera secreta que
 Telegram envía (`X-Telegram-Bot-Api-Secret-Token`).
 
+El aviso de validación no lo envía el navegador: un trigger `AFTER UPDATE` de
+`elecciones.impugnaciones` llama con `pg_net` a `/api/telegram/validacion`, y
+esa ruta envía el mensaje con el token que vive solo en Vercel. La base guarda
+únicamente el secreto interno en Vault (`telegram_avisos_secreto`). Como es la
+base de Supabase la que llama al sitio, en local ese aviso solo funciona si la
+base puede alcanzar la URL configurada; contra producción funciona sin
+problemas.
+
 ## Seguridad
 
 - Las claves viven solo en `.env.supabase` (raíz) y `web/.env.local`, ignorados
-  por Git. No hay variables `NEXT_PUBLIC_`.
+  por Git; el secreto interno de avisos se guarda cifrado en Supabase Vault. No
+  hay variables `NEXT_PUBLIC_`.
 - El único módulo que conoce la base es `web/src/lib/db.ts`, con
   `import "server-only"`.
 - Los datos originales (`capas/`, `.gpkg`, `.csv`) tampoco se publican.

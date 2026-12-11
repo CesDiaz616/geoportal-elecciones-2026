@@ -8,17 +8,19 @@ Uso:
     # 2. Despues de cargar las variables en Vercel y desplegar:
     .\\.venv\\Scripts\\python scripts\\telegram_configurar.py
 
-    # Para quitar el webhook:
+    # Para quitar el webhook y desactivar los avisos de validacion:
     .\\.venv\\Scripts\\python scripts\\telegram_configurar.py --quitar
 
 Lee y completa web/.env.local (o el archivo indicado con --env):
     TELEGRAM_BOT_TOKEN=...
     TELEGRAM_WEBHOOK_SECRET=...
+    TELEGRAM_AVISOS_SECRET=...
     TELEGRAM_START_CODE=...
     SITIO_URL=https://geoportal-elecciones-2026-nu.vercel.app
 
-El token nunca se imprime. El secreto tampoco: solo se escribe en el archivo.
-El enlace de invitacion si se muestra, porque esta pensado para compartirlo.
+El token nunca se imprime. Los secretos tampoco: solo se escriben en el
+archivo y, el de avisos, en Supabase Vault. El enlace de invitacion si se
+muestra, porque esta pensado para compartirlo.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 SITIO_POR_DEFECTO = "https://geoportal-elecciones-2026-nu.vercel.app"
 PATRON_CODIGO = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 PATRON_SECRETO = re.compile(r"^[A-Za-z0-9_-]{8,256}$")
+NOMBRE_SECRETO = "telegram_avisos_secreto"
 
 
 def leer_env(ruta: Path) -> dict[str, str]:
@@ -101,6 +104,98 @@ def llamar(token: str, metodo: str, datos: dict | None = None) -> dict:
         sys.exit(f"No se pudo conectar con Telegram: {error.reason}")
 
 
+def conectar_base():
+    """Abre la conexion de sesion que configura Vault y el sitio del aviso."""
+    ruta = RAIZ / ".env.supabase"
+    if not ruta.is_file():
+        return None, "no existe .env.supabase"
+
+    datos = leer_env(ruta)
+    url = datos.get("DATABASE_URL_SESION", "").strip()
+    if not url:
+        return None, "falta DATABASE_URL_SESION"
+
+    try:
+        import psycopg
+    except ImportError:
+        return None, "falta psycopg en el entorno de Python"
+
+    try:
+        return psycopg.connect(url, connect_timeout=20), None
+    except Exception as error:
+        return None, f"no se pudo conectar: {type(error).__name__}"
+
+
+def sincronizar_base(secreto: str, sitio: str) -> None:
+    """Guarda el secreto en Vault y el sitio en la tabla de configuracion."""
+    con, problema = conectar_base()
+    if con is None:
+        print(f"Aviso: no se configuro el aviso de validacion ({problema}).")
+        return
+
+    try:
+        with con:
+            fila = con.execute(
+                "select id from vault.secrets where name = %s",
+                (NOMBRE_SECRETO,),
+            ).fetchone()
+            if fila:
+                con.execute(
+                    "select vault.update_secret(%s, %s, %s, %s)",
+                    (
+                        fila[0],
+                        secreto,
+                        NOMBRE_SECRETO,
+                        "Clave interna para avisos de validacion",
+                    ),
+                )
+            else:
+                con.execute(
+                    "select vault.create_secret(%s, %s, %s)",
+                    (
+                        secreto,
+                        NOMBRE_SECRETO,
+                        "Clave interna para avisos de validacion",
+                    ),
+                )
+
+            con.execute(
+                """
+                insert into elecciones.telegram_config (id, sitio_url)
+                values (1, %s)
+                on conflict (id) do update
+                   set sitio_url = excluded.sitio_url,
+                       actualizado_en = now()
+                """,
+                (sitio,),
+            )
+        print("Base: aviso de validacion configurado.")
+    except Exception as error:
+        print(f"Aviso: no se configuro el aviso de validacion ({error}).")
+    finally:
+        con.close()
+
+
+def desactivar_base() -> None:
+    """Elimina el secreto de Vault para que la base deje de avisar."""
+    con, problema = conectar_base()
+    if con is None:
+        print(f"Aviso: no se pudo desactivar el aviso ({problema}).")
+        return
+
+    try:
+        with con:
+            con.execute(
+                "delete from vault.secrets where name = %s",
+                (NOMBRE_SECRETO,),
+            )
+        print("Base: avisos de validacion desactivados.")
+    except Exception as error:
+        print(f"Aviso: no se pudo desactivar el aviso ({error}).")
+    finally:
+        con.close()
+
+
 def main() -> None:
     analizador = argparse.ArgumentParser(description=__doc__)
     analizador.add_argument(
@@ -112,12 +207,12 @@ def main() -> None:
     analizador.add_argument(
         "--generar",
         action="store_true",
-        help="Genera secreto y codigo si faltan, sin tocar el webhook.",
+        help="Genera secretos y codigo si faltan, sin tocar el webhook.",
     )
     analizador.add_argument(
         "--quitar",
         action="store_true",
-        help="Elimina el webhook configurado.",
+        help="Elimina el webhook y desactiva los avisos de validacion.",
     )
     opciones = analizador.parse_args()
 
@@ -136,6 +231,7 @@ def main() -> None:
 
     if opciones.quitar:
         llamar(token, "deleteWebhook", {"drop_pending_updates": False})
+        desactivar_base()
         print(f"Webhook eliminado para @{usuario}.")
         return
 
@@ -143,6 +239,8 @@ def main() -> None:
     cambios: dict[str, str] = {}
     if not env.get("TELEGRAM_WEBHOOK_SECRET", "").strip():
         cambios["TELEGRAM_WEBHOOK_SECRET"] = secrets.token_urlsafe(32)
+    if not env.get("TELEGRAM_AVISOS_SECRET", "").strip():
+        cambios["TELEGRAM_AVISOS_SECRET"] = secrets.token_urlsafe(32)
     if not env.get("TELEGRAM_START_CODE", "").strip():
         cambios["TELEGRAM_START_CODE"] = f"gp26-{secrets.token_hex(3)}"
     if not env.get("SITIO_URL", "").strip():
@@ -151,18 +249,21 @@ def main() -> None:
     if cambios:
         guardar_valores(opciones.env, cambios)
         env.update(cambios)
-        print(
-            "Se agregaron a "
-            f"{opciones.env}: {', '.join(cambios)}."
-        )
+        print(f"Se agregaron a {opciones.env}: {', '.join(cambios)}.")
 
-    secreto = env.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    webhook_secreto = env.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    avisos_secreto = env.get("TELEGRAM_AVISOS_SECRET", "").strip()
     codigo = env.get("TELEGRAM_START_CODE", "").strip()
     sitio = (env.get("SITIO_URL") or SITIO_POR_DEFECTO).strip().rstrip("/")
 
-    if not PATRON_SECRETO.fullmatch(secreto):
+    if not PATRON_SECRETO.fullmatch(webhook_secreto):
         sys.exit(
             "TELEGRAM_WEBHOOK_SECRET debe tener entre 8 y 256 caracteres "
+            "A-Z, a-z, 0-9, guion o guion bajo."
+        )
+    if not PATRON_SECRETO.fullmatch(avisos_secreto):
+        sys.exit(
+            "TELEGRAM_AVISOS_SECRET debe tener entre 8 y 256 caracteres "
             "A-Z, a-z, 0-9, guion o guion bajo."
         )
     if not PATRON_CODIGO.fullmatch(codigo):
@@ -184,7 +285,10 @@ def main() -> None:
         print("Falta configurar el webhook. Copia estas variables a Vercel")
         print("(Production y Preview), vuelve a desplegar y ejecuta este")
         print("script sin --generar:")
-        print("  TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_START_CODE")
+        print(
+            "  TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, "
+            "TELEGRAM_AVISOS_SECRET, TELEGRAM_START_CODE"
+        )
         return
 
     webhook = f"{sitio}/api/telegram/webhook"
@@ -193,7 +297,7 @@ def main() -> None:
         "setWebhook",
         {
             "url": webhook,
-            "secret_token": secreto,
+            "secret_token": webhook_secreto,
             "allowed_updates": ["message"],
             "drop_pending_updates": False,
         },
@@ -207,13 +311,17 @@ def main() -> None:
         print(f"Ultimo error de Telegram: {info['last_error_message']}")
     if info.get("pending_update_count"):
         print(f"Actualizaciones pendientes: {info['pending_update_count']}")
+
+    # La base avisa de las validaciones llamando al sitio con este secreto.
+    sincronizar_base(avisos_secreto, sitio)
+
     print()
     print("Enlace para compartir con el equipo:")
     print(enlace)
     print()
-    print("Recuerda: el token y el secreto van tambien en Vercel (Production y")
-    print("Preview) y el sitio se vuelve a desplegar. El enlace es lo unico que")
-    print("se comparte; el token nunca.")
+    print("Recuerda: el token y los secretos van tambien en Vercel (Production")
+    print("y Preview) y el sitio se vuelve a desplegar. El enlace es lo unico")
+    print("que se comparte; el token nunca.")
 
 
 if __name__ == "__main__":
