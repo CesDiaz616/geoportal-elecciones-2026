@@ -7,6 +7,7 @@ import PanelResumen from "@/components/PanelResumen";
 import PanelTerritorios from "@/components/PanelTerritorios";
 import PanelOrganizaciones from "@/components/PanelOrganizaciones";
 import PanelMasVotados from "@/components/PanelMasVotados";
+import PanelImpugnaciones from "@/components/PanelImpugnaciones";
 import Detalle from "@/components/Detalle";
 import type {
   DetalleTerritorio,
@@ -16,7 +17,7 @@ import type {
   TerritorioTop,
 } from "@/lib/tipos";
 
-type Tab = "resumen" | "territorios" | "organizaciones" | "votados";
+type Tab = "resumen" | "territorios" | "organizaciones" | "votados" | "impugnaciones";
 
 const DIGNIDADES = [
   { valor: 18, texto: "Alcaldes" },
@@ -265,6 +266,7 @@ export default function Geoportal() {
                     ["votados", "Más votados"],
                     ["territorios", "Territorios"],
                     ["organizaciones", "Organizaciones"],
+                    ["impugnaciones", "Impugnaciones"],
                   ] as const
                 ).map(([valor, texto]) => (
                   <button
@@ -319,6 +321,15 @@ export default function Geoportal() {
 
                 {tab === "organizaciones" ? (
                   <PanelOrganizaciones organizaciones={organizaciones} dignidad={dignidad} />
+                ) : null}
+
+                {tab === "impugnaciones" ? (
+                  <PanelImpugnaciones
+                    key={dignidad}
+                    dignidad={dignidad}
+                    territorios={territorios}
+                    onSeleccionar={seleccionar}
+                  />
                 ) : null}
               </div>
 

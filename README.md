@@ -14,6 +14,8 @@ prefectos por provincia y el desempeño de las organizaciones políticas.
   candidatos y los totales del territorio.
 - Pestaña **Más votados** con el alcalde o prefecto que obtuvo más votos y
   el ranking completo por votos absolutos.
+- Pestaña **Impugnaciones** para prefectos y alcaldes: formulario con folio,
+  estado y respuesta. El detalle, el nombre y el contacto no se publican.
 - API propia sobre PostgreSQL + PostGIS; el navegador nunca recibe credenciales.
 
 ## Estructura
@@ -75,9 +77,38 @@ El cargador lee `capas/elecciones_2026.gpkg` y escribe en el esquema
 | `GET /api/top?dignidad=18&orden=votos&limite=500` | Territorios ordenados |
 | `GET /api/organizaciones?dignidad=18` | Votos, victorias y peso por organización |
 | `GET /api/territorio/CAN-260?dignidad=18` | Ficha y candidatos |
+| `GET /api/impugnaciones?dignidad=18` | Registros y totales por estado |
+| `POST /api/impugnaciones` | Registra una impugnación u observación |
 | `GET /api/estado` | Huella para verificar la base |
 
 Dignidades: 17 prefecto, 18 alcalde, 22 junta parroquial rural.
+
+## Impugnaciones
+
+Solo se aceptan **prefectos (17)** y **alcaldes (18)**. La pestaña
+**Impugnaciones** permite registrar una observación, obtener un folio y ver el
+estado y la respuesta publicada.
+
+- Tabla: `elecciones.impugnaciones` (migración `003_impugnaciones.sql`).
+- Estados: `recibida`, `en_revision`, `aceptada`, `rechazada`.
+- La API pública devuelve folio, territorio, candidato, tipo, estado,
+  respuesta y fechas. **No devuelve** el detalle, el nombre, el contacto ni el
+  hash de IP.
+- Límite antiabuso: 3 envíos cada 10 minutos y 10 por día desde una misma
+  conexión (hash de IP con `IMPUGNACIONES_SALT`).
+- El formulario es informativo y no sustituye una impugnación formal ante el
+  CNE.
+
+Para revisar un caso, actualiza el estado y la respuesta en Supabase:
+
+```sql
+update elecciones.impugnaciones
+   set estado = 'en_revision',
+       respuesta = 'En revisión por el equipo de validación.'
+ where folio = 'IMP-2026-00001';
+```
+
+Al cambiar `estado` o `respuesta`, el trigger actualiza `actualizado_en`.
 
 ## Seguridad
 

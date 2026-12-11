@@ -100,6 +100,44 @@ export type PropiedadesMapa = {
   corte_cne: string | null;
 };
 
+export type EstadoImpugnacion = "recibida" | "en_revision" | "aceptada" | "rechazada";
+
+export type TipoImpugnacion =
+  | "impugnacion"
+  | "revision_actas"
+  | "recuento"
+  | "nulidad"
+  | "otra";
+
+export type Impugnacion = {
+  folio: string;
+  cod_dignidad: number;
+  dignidad: string;
+  nivel: string;
+  territorio_id: string;
+  territorio: string;
+  provincia: string | null;
+  canton: string | null;
+  candidato: string | null;
+  organizacion: string | null;
+  tipo: TipoImpugnacion;
+  estado: EstadoImpugnacion;
+  respuesta: string | null;
+  creado_en: string;
+  actualizado_en: string;
+};
+
+export type ResumenImpugnaciones = {
+  total: number;
+  en_tramite: number;
+  resueltas: number;
+};
+
+export type RespuestaImpugnaciones = {
+  resumen: ResumenImpugnaciones;
+  items: Impugnacion[];
+};
+
 export const DIGNIDADES: Record<Dignidad, { nombre: string; nivel: string; unidad: string }> = {
   18: { nombre: "Alcaldes", nivel: "CANTON", unidad: "cantones" },
   17: { nombre: "Prefectos", nivel: "PROVINCIA", unidad: "provincias" },
