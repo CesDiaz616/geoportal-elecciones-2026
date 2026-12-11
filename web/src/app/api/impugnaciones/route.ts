@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { NextResponse, connection, after } from "next/server";
+import { exigirDignidad } from "@/lib/auth";
 import { filas, unaFila } from "@/lib/db";
 import { notificarNuevaImpugnacion } from "@/lib/telegram";
 
@@ -56,6 +57,9 @@ export async function GET(request: Request) {
   );
 
   await connection();
+  const acceso = await exigirDignidad(dignidad);
+  if ("error" in acceso) return acceso.error;
+
   try {
     const [items, resumen] = await Promise.all([
       filas<ItemPublico>(
@@ -144,6 +148,9 @@ export async function POST(request: Request) {
   }
 
   await connection();
+  const acceso = await exigirDignidad(codDignidad);
+  if ("error" in acceso) return acceso.error;
+
   try {
     const territorio = await unaFila<{
       territorio: string;

@@ -28,7 +28,8 @@ export default function PanelOrganizaciones({
 
   const maxVotos = lista[0]?.votos ?? 1;
   const totalVictorias = organizaciones.reduce((s, o) => s + o.victorias, 0);
-  const etiqueta = dignidad === 17 ? "provincias" : "cantones";
+  const etiqueta =
+    dignidad === 17 ? "provincias" : dignidad === 22 ? "parroquias" : "cantones";
 
   return (
     <div className="flex h-full flex-col">

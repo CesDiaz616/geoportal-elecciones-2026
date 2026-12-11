@@ -1,14 +1,13 @@
 import { NextResponse, connection } from "next/server";
+import { exigirDignidad } from "@/lib/auth";
 import { unaFila } from "@/lib/db";
-
-const VALIDAS = new Set([17, 18, 22]);
 
 export async function GET(request: Request) {
   const dignidad = Number(new URL(request.url).searchParams.get("dignidad") ?? "18");
-  if (!VALIDAS.has(dignidad)) {
-    return NextResponse.json({ error: "dignidad invalida" }, { status: 400 });
-  }
   await connection();
+  const acceso = await exigirDignidad(dignidad);
+  if ("error" in acceso) return acceso.error;
+
   try {
     const fila = await unaFila<{ mapa: unknown }>(
       "select elecciones.mapa($1::int) as mapa",
@@ -16,7 +15,7 @@ export async function GET(request: Request) {
     );
     return NextResponse.json(fila.mapa, {
       headers: {
-        "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=300",
+        "Cache-Control": "private, no-store",
       },
     });
   } catch (error) {

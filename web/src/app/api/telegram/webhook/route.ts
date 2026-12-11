@@ -1,10 +1,17 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, connection } from "next/server";
 import {
+  consultarPrefectoProvincia,
   desactivarSuscripcion,
   enviarMensaje,
+  filtrarProvinciasPorNombre,
   guardarSuscripcion,
+  listarProvinciasPrefecto,
+  responderCallback,
   suscripcionActiva,
+  tecladoOtraProvincia,
+  tecladoProvincias,
+  textoResultadosPrefecto,
 } from "@/lib/telegram";
 
 type Actualizacion = {
@@ -18,10 +25,21 @@ type Actualizacion = {
     };
     text?: string;
   };
+  callback_query?: {
+    id?: string;
+    from?: { is_bot?: boolean };
+    message?: {
+      chat?: { id?: number; type?: string };
+    };
+    data?: string;
+  };
 };
+
+const ID_PROVINCIA = /^[A-Za-z0-9_-]{1,32}$/;
 
 const AYUDA =
   "Comandos disponibles:\n" +
+  "/prefectos — consultar resultados de prefecto por provincia\n" +
   "/estado — consultar si recibes avisos\n" +
   "/stop — dejar de recibir avisos";
 
@@ -35,6 +53,41 @@ function coincide(recibido: string | null, esperado: string): boolean {
 function texto(valor: string | undefined, maximo: number): string | null {
   const limpio = typeof valor === "string" ? valor.trim().replace(/\s+/g, " ") : "";
   return limpio ? limpio.slice(0, maximo) : null;
+}
+
+async function enviarSelectorProvincias(
+  chatId: number,
+  encabezado = "Selecciona una provincia para consultar los resultados de prefecto:",
+): Promise<void> {
+  const provincias = await listarProvinciasPrefecto();
+  if (provincias.length === 0) {
+    await enviarMensaje(chatId, "No hay provincias disponibles por el momento.");
+    return;
+  }
+  await enviarMensaje(chatId, encabezado, tecladoProvincias(provincias));
+}
+
+async function enviarResultadosProvincia(
+  chatId: number,
+  provinciaId: string,
+): Promise<void> {
+  if (!ID_PROVINCIA.test(provinciaId)) {
+    await enviarMensaje(chatId, "Provincia no válida.");
+    return;
+  }
+  const detalle = await consultarPrefectoProvincia(provinciaId);
+  if (!detalle) {
+    await enviarMensaje(
+      chatId,
+      "No se encontraron resultados de prefecto para esa provincia.",
+    );
+    return;
+  }
+  await enviarMensaje(
+    chatId,
+    textoResultadosPrefecto(detalle),
+    tecladoOtraProvincia(),
+  );
 }
 
 export async function POST(request: Request) {
@@ -54,12 +107,45 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false }, { status: 400 });
   }
 
-  const mensaje = (actualizacion as Actualizacion | null)?.message;
+  const cuerpo = actualizacion as Actualizacion | null;
+  const callback = cuerpo?.callback_query;
+
+  if (callback) {
+    const chatId = callback.message?.chat?.id;
+    const chatPrivado = callback.message?.chat?.type === "private";
+    const data = typeof callback.data === "string" ? callback.data : "";
+
+    if (callback.id) {
+      await responderCallback(callback.id);
+    }
+
+    if (!Number.isInteger(chatId) || !chatPrivado || callback.from?.is_bot || !data) {
+      return NextResponse.json({ ok: true });
+    }
+
+    try {
+      await connection();
+      const id = chatId as number;
+
+      if (data === "pref:lista") {
+        await enviarSelectorProvincias(id);
+      } else if (data.startsWith("pref:")) {
+        await enviarResultadosProvincia(id, data.slice("pref:".length));
+      }
+
+      return NextResponse.json({ ok: true });
+    } catch {
+      console.error("telegram: fallo al procesar el boton");
+      return NextResponse.json({ ok: false }, { status: 500 });
+    }
+  }
+
+  const mensaje = cuerpo?.message;
   const chatId = mensaje?.chat?.id;
   const chatPrivado = mensaje?.chat?.type === "private";
   const textoMensaje = typeof mensaje?.text === "string" ? mensaje.text.trim() : "";
 
-  // Ignora grupos, canales y mensajes sin texto: el bot es solo para avisos
+  // Ignora grupos, canales y mensajes sin texto: el bot es solo para chats
   // privados. Siempre se responde 200 para que Telegram no reintente.
   if (
     !Number.isInteger(chatId) ||
@@ -73,6 +159,7 @@ export async function POST(request: Request) {
   const id = chatId as number;
   const [comandoConBot, codigo = ""] = textoMensaje.split(/\s+/);
   const comando = comandoConBot.split("@")[0].toLowerCase();
+  const argumento = textoMensaje.slice(comandoConBot.length).trim();
 
   try {
     await connection();
@@ -83,7 +170,8 @@ export async function POST(request: Request) {
         await enviarMensaje(
           id,
           "Este bot solo activa avisos con el enlace de invitación del equipo. " +
-            "Pide el enlace a quien te lo compartió.",
+            "Pide el enlace a quien te lo compartió.\n\n" +
+            "Si deseas consultar resultados de prefecto, usa /prefectos.",
         );
         return NextResponse.json({ ok: true });
       }
@@ -108,6 +196,33 @@ export async function POST(request: Request) {
           "y el contacto quedan solo en la base.\n\n" +
           AYUDA,
       );
+      return NextResponse.json({ ok: true });
+    }
+
+    if (comando === "/prefectos" || comando === "/prefecto") {
+      if (!argumento) {
+        await enviarSelectorProvincias(id);
+        return NextResponse.json({ ok: true });
+      }
+
+      const provincias = await listarProvinciasPrefecto();
+      const coincidencias = filtrarProvinciasPorNombre(provincias, argumento);
+
+      if (coincidencias.length === 1) {
+        await enviarResultadosProvincia(id, coincidencias[0].id);
+      } else if (coincidencias.length > 1) {
+        await enviarMensaje(
+          id,
+          "Varias provincias coinciden con tu búsqueda. Selecciona una:",
+          tecladoProvincias(coincidencias),
+        );
+      } else {
+        await enviarMensaje(
+          id,
+          "No encontré esa provincia. Selecciona una de la lista:",
+          tecladoProvincias(provincias),
+        );
+      }
       return NextResponse.json({ ok: true });
     }
 

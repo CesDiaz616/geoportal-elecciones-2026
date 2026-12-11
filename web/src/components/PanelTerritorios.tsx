@@ -41,7 +41,8 @@ export default function PanelTerritorios({
     });
   }, [territorios, busqueda, orden]);
 
-  const etiqueta = dignidad === 17 ? "Provincia" : "Cantón";
+  const etiqueta =
+    dignidad === 17 ? "Provincia" : dignidad === 22 ? "Parroquia" : "Cantón";
 
   return (
     <div className="flex h-full flex-col">

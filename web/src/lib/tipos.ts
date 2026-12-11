@@ -1,5 +1,20 @@
 export type Dignidad = 17 | 18 | 22;
 
+export type RolUsuario = "admin" | "consulta";
+
+export type UsuarioSesion = {
+  id: string;
+  usuario: string;
+  nombre: string;
+  rol: RolUsuario;
+  dignidades: Dignidad[];
+};
+
+export type UsuarioResumen = UsuarioSesion & {
+  activo: boolean;
+  creado_en: string;
+};
+
 export type Resumen = {
   dignidad: string;
   cod_dignidad: number;

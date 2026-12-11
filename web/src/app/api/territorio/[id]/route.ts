@@ -1,7 +1,6 @@
 import { NextResponse, connection } from "next/server";
+import { exigirDignidad } from "@/lib/auth";
 import { unaFila } from "@/lib/db";
-
-const VALIDAS = new Set([17, 18, 22]);
 
 export async function GET(
   request: Request,
@@ -9,10 +8,10 @@ export async function GET(
 ) {
   const { id } = await params;
   const dignidad = Number(new URL(request.url).searchParams.get("dignidad") ?? "18");
-  if (!VALIDAS.has(dignidad)) {
-    return NextResponse.json({ error: "dignidad invalida" }, { status: 400 });
-  }
   await connection();
+  const acceso = await exigirDignidad(dignidad);
+  if ("error" in acceso) return acceso.error;
+
   try {
     const fila = await unaFila<{ detalle: unknown }>(
       "select elecciones.detalle($1::text, $2::int) as detalle",
@@ -23,7 +22,7 @@ export async function GET(
     }
     return NextResponse.json(fila.detalle, {
       headers: {
-        "Cache-Control": "public, max-age=20, s-maxage=40, stale-while-revalidate=120",
+        "Cache-Control": "private, no-store",
       },
     });
   } catch (error) {

@@ -1,7 +1,23 @@
 import "server-only";
 import { filas, unaFila } from "@/lib/db";
+import type { DetalleTerritorio } from "@/lib/tipos";
+import { formatear, formatearPorc } from "@/lib/tipos";
 
 const API = "https://api.telegram.org";
+
+export type BotonInline = {
+  text: string;
+  callback_data: string;
+};
+
+export type TecladoInline = {
+  inline_keyboard: BotonInline[][];
+};
+
+export type ProvinciaPrefecto = {
+  id: string;
+  territorio: string;
+};
 
 export function telegramConfigurado(): boolean {
   return Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim());
@@ -15,19 +31,25 @@ export function telegramConfigurado(): boolean {
 export async function enviarMensaje(
   chatId: number | string,
   texto: string,
+  replyMarkup?: TecladoInline,
 ): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   if (!token) return false;
+
+  const carga: Record<string, unknown> = {
+    chat_id: chatId,
+    text: texto,
+    disable_web_page_preview: true,
+  };
+  if (replyMarkup) {
+    carga.reply_markup = replyMarkup;
+  }
 
   try {
     const respuesta = await fetch(`${API}/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text: texto,
-        disable_web_page_preview: true,
-      }),
+      body: JSON.stringify(carga),
       signal: AbortSignal.timeout(8_000),
       cache: "no-store",
     });
@@ -41,6 +63,31 @@ export async function enviarMensaje(
   } catch {
     console.error("telegram: no se pudo conectar con la API");
     return false;
+  }
+}
+
+/** Cierra el indicador de carga de un boton inline en Telegram. */
+export async function responderCallback(
+  callbackQueryId: string,
+  texto?: string,
+): Promise<void> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token || !callbackQueryId) return;
+
+  try {
+    await fetch(`${API}/bot${token}/answerCallbackQuery`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        texto
+          ? { callback_query_id: callbackQueryId, text: texto }
+          : { callback_query_id: callbackQueryId },
+      ),
+      signal: AbortSignal.timeout(5_000),
+      cache: "no-store",
+    });
+  } catch {
+    // No bloquea la respuesta al chat si Telegram demora en responder.
   }
 }
 
@@ -256,4 +303,132 @@ export async function notificarCambioImpugnacion(
   aviso: AvisoCambio,
 ): Promise<void> {
   await avisar(textoCambio(aviso));
+}
+
+function normalizarTexto(valor: string): string {
+  return valor
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Lista las provincias que tienen resultados de prefecto (dignidad 17). */
+export async function listarProvinciasPrefecto(): Promise<ProvinciaPrefecto[]> {
+  return filas<ProvinciaPrefecto>(
+    `select id, territorio
+       from elecciones.territorios
+      where cod_dignidad = 17
+        and nivel = 'PROVINCIA'
+      order by territorio asc`,
+  );
+}
+
+/** Obtiene el detalle completo de resultados de prefecto para una provincia. */
+export async function consultarPrefectoProvincia(
+  id: string,
+): Promise<DetalleTerritorio | null> {
+  const fila = await unaFila<{ detalle: DetalleTerritorio | null }>(
+    `select elecciones.detalle($1::text, 17) as detalle`,
+    [id],
+  );
+  if (!fila?.detalle?.territorio) return null;
+  return fila.detalle;
+}
+
+/** Busca provincias por nombre (sin distinguir tildes ni mayusculas). */
+export function filtrarProvinciasPorNombre(
+  provincias: ProvinciaPrefecto[],
+  consulta: string,
+): ProvinciaPrefecto[] {
+  const q = normalizarTexto(consulta);
+  if (!q) return [];
+  const exactas = provincias.filter((p) => normalizarTexto(p.territorio) === q);
+  if (exactas.length > 0) return exactas;
+  return provincias.filter((p) => normalizarTexto(p.territorio).includes(q));
+}
+
+/** Arma un teclado inline en dos columnas para elegir una provincia. */
+export function tecladoProvincias(
+  provincias: ProvinciaPrefecto[],
+): TecladoInline {
+  const teclado: BotonInline[][] = [];
+  for (let i = 0; i < provincias.length; i += 2) {
+    const fila: BotonInline[] = [
+      {
+        text: provincias[i].territorio,
+        callback_data: `pref:${provincias[i].id}`,
+      },
+    ];
+    if (provincias[i + 1]) {
+      fila.push({
+        text: provincias[i + 1].territorio,
+        callback_data: `pref:${provincias[i + 1].id}`,
+      });
+    }
+    teclado.push(fila);
+  }
+  return { inline_keyboard: teclado };
+}
+
+export function tecladoOtraProvincia(): TecladoInline {
+  return {
+    inline_keyboard: [[{ text: "Elegir otra provincia", callback_data: "pref:lista" }]],
+  };
+}
+
+function numero(valor: number | null | undefined): string {
+  return typeof valor === "number" ? formatear.format(valor) : "—";
+}
+
+function porcentaje(valor: number | null | undefined): string {
+  return typeof valor === "number" ? `${formatearPorc.format(valor)}%` : "—";
+}
+
+/** Formatea los resultados de prefecto de una provincia en texto plano para Telegram. */
+export function textoResultadosPrefecto(detalle: DetalleTerritorio): string {
+  const t = detalle.territorio;
+  const lineas: string[] = [`Prefectura — ${t.territorio}`];
+
+  if (t.corte_cne) {
+    lineas.push(`Corte CNE: ${t.corte_cne}`);
+  }
+
+  const candidatos = detalle.candidatos ?? [];
+  if (candidatos.length === 0) {
+    lineas.push("", "Sin resultados registrados para esta provincia.");
+  } else {
+    const ganador = candidatos[0];
+    lineas.push(
+      "",
+      `Ganador: ${ganador.candidato ?? "—"}`,
+      `Organización: ${ganador.organizacion ?? "—"}`,
+      `Resultado: ${porcentaje(ganador.porcentaje)} (${numero(ganador.votos)} votos)`,
+      "",
+      `Candidaturas (${candidatos.length}):`,
+    );
+
+    for (const c of candidatos) {
+      const nombre = c.candidato ?? c.organizacion ?? "—";
+      const org = c.candidato && c.organizacion ? ` · ${c.organizacion}` : "";
+      const linea = `${c.puesto}. ${nombre}${org} — ${porcentaje(c.porcentaje)} (${numero(c.votos)})`;
+      // Limite de Telegram: 4096 caracteres por mensaje.
+      if (lineas.join("\n").length + linea.length + 260 > 4096) {
+        lineas.push("…");
+        break;
+      }
+      lineas.push(linea);
+    }
+  }
+
+  lineas.push(
+    "",
+    "Totales:",
+    `Participación: ${porcentaje(t.participacion)} (${numero(t.sufragantes)} / ${numero(t.electores)})`,
+    `Votos válidos: ${numero(t.votos_validos)} · Blancos: ${numero(t.blancos)} · Nulos: ${numero(t.nulos)}`,
+    `Actas válidas: ${numero(t.actas_validas)} · Con novedad: ${numero(t.actas_novedad)} · Pendientes: ${numero(t.actas_pendientes)}`,
+  );
+
+  return lineas.join("\n");
 }

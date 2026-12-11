@@ -91,7 +91,7 @@ export default function PanelResumen({
       <section>
         <div className="mb-2 flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-800">
-            Más votados · {dignidad === 17 ? "prefectos" : "alcaldes"}
+            Más votados · {nombre}
           </h2>
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
             <button

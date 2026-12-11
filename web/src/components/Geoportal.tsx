@@ -9,21 +9,26 @@ import PanelOrganizaciones from "@/components/PanelOrganizaciones";
 import PanelMasVotados from "@/components/PanelMasVotados";
 import PanelImpugnaciones from "@/components/PanelImpugnaciones";
 import ModalImpugnacion from "@/components/ModalImpugnacion";
+import ModalUsuarios from "@/components/ModalUsuarios";
 import Detalle from "@/components/Detalle";
 import type {
   DetalleTerritorio,
+  Dignidad,
   Organizacion,
   PropiedadesMapa,
   Resumen,
   TerritorioTop,
+  UsuarioResumen,
+  UsuarioSesion,
 } from "@/lib/tipos";
 
 type Tab = "resumen" | "territorios" | "organizaciones" | "votados" | "impugnaciones";
 
-const DIGNIDADES = [
+const TODAS_DIGNIDADES: { valor: Dignidad; texto: string }[] = [
   { valor: 18, texto: "Alcaldes" },
   { valor: 17, texto: "Prefectos" },
-] as const;
+  { valor: 22, texto: "Juntas parroquiales" },
+];
 
 const METRICAS: { valor: Metrica; texto: string }[] = [
   { valor: "ganador", texto: "Ganador por organización" },
@@ -31,11 +36,25 @@ const METRICAS: { valor: Metrica; texto: string }[] = [
   { valor: "participacion", texto: "Participación" },
 ];
 
-export default function Geoportal() {
-  const [dignidad, setDignidad] = useState<number>(18);
+export default function Geoportal({
+  usuario,
+  onUsuarioActualizado,
+  onSalir,
+}: {
+  usuario: UsuarioSesion;
+  onUsuarioActualizado: (usuario: UsuarioSesion) => void;
+  onSalir: () => void;
+}) {
+  const dignidadesPermitidas = useMemo(
+    () => TODAS_DIGNIDADES.filter((d) => usuario.dignidades.includes(d.valor)),
+    [usuario.dignidades],
+  );
+  const [dignidad, setDignidad] = useState<Dignidad>(usuario.dignidades[0] ?? 18);
   const [metrica, setMetrica] = useState<Metrica>("ganador");
   const [topOrden, setTopOrden] = useState<"porcentaje" | "votos">("porcentaje");
   const [tab, setTab] = useState<Tab>("resumen");
+  const [usuariosAbierto, setUsuariosAbierto] = useState(false);
+  const [saliendo, setSaliendo] = useState(false);
 
   const [datos, setDatos] = useState<FeatureCollection<Geometry, PropiedadesMapa> | null>(null);
   const [resumen, setResumen] = useState<Resumen | null>(null);
@@ -53,7 +72,7 @@ export default function Geoportal() {
 
   // Cambiar de dignidad reinicia la vista y dispara la carga.
   const cambiarDignidad = useCallback(
-    (valor: number) => {
+    (valor: Dignidad) => {
       if (valor === dignidad) return;
       setDignidad(valor);
       setCargando(true);
@@ -66,6 +85,15 @@ export default function Geoportal() {
     },
     [dignidad],
   );
+
+  const salir = useCallback(async () => {
+    setSaliendo(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      onSalir();
+    }
+  }, [onSalir]);
 
   const reintentar = useCallback(() => {
     setCargando(true);
@@ -85,6 +113,13 @@ export default function Geoportal() {
           fetch(`/api/top?dignidad=${dignidad}&orden=votos&limite=500`, { signal: ctrl.signal }),
           fetch(`/api/organizaciones?dignidad=${dignidad}`, { signal: ctrl.signal }),
         ]);
+        if (respuestas.some((r) => r.status === 401)) {
+          onSalir();
+          return;
+        }
+        if (respuestas.some((r) => r.status === 403)) {
+          throw new Error("Sin permiso para consultar esta dignidad.");
+        }
         if (respuestas.some((r) => !r.ok)) throw new Error("La API respondio con error");
         const [m, r, t, o] = await Promise.all(respuestas.map((x) => x.json()));
         if (ctrl.signal.aborted) return;
@@ -96,13 +131,17 @@ export default function Geoportal() {
       } catch (e) {
         if (ctrl.signal.aborted) return;
         console.error(e);
-        setError("No se pudieron cargar los resultados. Revisa la conexion con la base.");
+        setError(
+          e instanceof Error && e.message.includes("permiso")
+            ? e.message
+            : "No se pudieron cargar los resultados. Revisa la conexion con la base.",
+        );
         setCargando(false);
       }
     })();
 
     return () => ctrl.abort();
-  }, [dignidad, reintento]);
+  }, [dignidad, reintento, onSalir]);
 
   // Detalle del territorio elegido.
   useEffect(() => {
@@ -113,6 +152,10 @@ export default function Geoportal() {
       signal: ctrl.signal,
     })
       .then((r) => {
+        if (r.status === 401) {
+          onSalir();
+          throw new Error("sesion expirada");
+        }
         if (!r.ok) throw new Error("sin detalle");
         return r.json();
       })
@@ -130,7 +173,7 @@ export default function Geoportal() {
       });
 
     return () => ctrl.abort();
-  }, [seleccionado, dignidad]);
+  }, [seleccionado, dignidad, onSalir]);
 
   const seleccionar = useCallback((id: string) => {
     setSeleccionado(id);
@@ -139,13 +182,15 @@ export default function Geoportal() {
     setDetalleCargando(true);
   }, []);
 
-  // Al tocar el mapa se abre la ficha y, encima, el formulario del territorio.
+  const permiteImpugnar = dignidad === 17 || dignidad === 18;
+
+  // Al tocar el mapa se abre la ficha y, en prefectos/alcaldes, el formulario.
   const seleccionarDesdeMapa = useCallback(
     (id: string) => {
       seleccionar(id);
-      setImpugnar(id);
+      if (permiteImpugnar) setImpugnar(id);
     },
-    [seleccionar],
+    [seleccionar, permiteImpugnar],
   );
 
   const cerrarImpugnacion = useCallback(() => setImpugnar(null), []);
@@ -171,7 +216,11 @@ export default function Geoportal() {
   }, [resumen]);
 
   const etiquetaDignidad =
-    dignidad === 17 ? "Prefectos provinciales" : "Alcaldes cantonales";
+    dignidad === 17
+      ? "Prefectos provinciales"
+      : dignidad === 22
+        ? "Juntas parroquiales"
+        : "Alcaldes cantonales";
 
   return (
     <div className="flex h-dvh flex-col bg-slate-100 text-slate-900">
@@ -188,7 +237,7 @@ export default function Geoportal() {
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-sm">
-              {DIGNIDADES.map((d) => (
+              {dignidadesPermitidas.map((d) => (
                 <button
                   key={d.valor}
                   type="button"
@@ -218,6 +267,29 @@ export default function Geoportal() {
                 ))}
               </select>
             </label>
+
+            <div className="flex items-center gap-1.5 border-l border-slate-200 pl-2 text-xs">
+              <span className="hidden text-slate-600 md:inline" title={`@${usuario.usuario}`}>
+                {usuario.nombre}
+              </span>
+              {usuario.rol === "admin" ? (
+                <button
+                  type="button"
+                  onClick={() => setUsuariosAbierto(true)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-900"
+                >
+                  Usuarios
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={saliendo}
+                onClick={salir}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900 disabled:opacity-60"
+              >
+                {saliendo ? "Saliendo…" : "Salir"}
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -267,7 +339,9 @@ export default function Geoportal() {
               cargando={detalleCargando}
               error={detalleError}
               onCerrar={cerrarDetalle}
-              onImpugnar={seleccionado ? () => setImpugnar(seleccionado) : undefined}
+              onImpugnar={
+                seleccionado && permiteImpugnar ? () => setImpugnar(seleccionado) : undefined
+              }
             />
           ) : (
             <>
@@ -339,12 +413,18 @@ export default function Geoportal() {
                 ) : null}
 
                 {tab === "impugnaciones" ? (
-                  <PanelImpugnaciones
-                    key={dignidad}
-                    dignidad={dignidad}
-                    territorios={territorios}
-                    onSeleccionar={seleccionar}
-                  />
+                  permiteImpugnar ? (
+                    <PanelImpugnaciones
+                      key={dignidad}
+                      dignidad={dignidad}
+                      territorios={territorios}
+                      onSeleccionar={seleccionar}
+                    />
+                  ) : (
+                    <div className="p-4 text-sm text-slate-600">
+                      Las impugnaciones en línea aplican únicamente a prefectos y alcaldes.
+                    </div>
+                  )
                 ) : null}
               </div>
 
@@ -358,12 +438,33 @@ export default function Geoportal() {
       </main>
 
       <ModalImpugnacion
-        abierto={impugnar !== null}
+        abierto={impugnar !== null && permiteImpugnar}
         dignidad={dignidad}
         territorios={territorios}
         territorioId={impugnar}
         onCerrar={cerrarImpugnacion}
       />
+
+      {usuario.rol === "admin" && usuariosAbierto ? (
+        <ModalUsuarios
+          usuarioActualId={usuario.id}
+          onCerrar={() => setUsuariosAbierto(false)}
+          onActualizado={(actualizado: UsuarioResumen) => {
+            if (actualizado.id === usuario.id) {
+              onUsuarioActualizado({
+                id: actualizado.id,
+                usuario: actualizado.usuario,
+                nombre: actualizado.nombre,
+                rol: actualizado.rol,
+                dignidades: actualizado.dignidades,
+              });
+              if (!actualizado.dignidades.includes(dignidad)) {
+                setDignidad(actualizado.dignidades[0] ?? 18);
+              }
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }

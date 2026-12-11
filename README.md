@@ -161,8 +161,7 @@ Ningún aviso incluye el detalle, el nombre, el contacto ni el hash de IP.
 6. Comparte ese enlace con el equipo. Al pulsarlo y pulsar **Iniciar**, el bot
    guarda el `chat_id` en `elecciones.telegram_suscripciones`; desde ese momento
    recibe los dos avisos.
-7. Comandos del bot: `/estado` y `/stop`. Para volver a activar los avisos, se
-   abre otra vez el enlace.
+7. Comandos del bot: `/prefectos` (muestra las provincias para consultar resultados de prefecto), `/estado` y `/stop`. Para volver a activar los avisos, se abre otra vez el enlace.
 
 La tabla tiene RLS activo y sin permisos para `anon` ni `authenticated`; solo
 la API con `DATABASE_URL` la lee. El webhook exige la cabecera secreta que

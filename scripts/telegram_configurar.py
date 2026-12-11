@@ -298,8 +298,22 @@ def main() -> None:
         {
             "url": webhook,
             "secret_token": webhook_secreto,
-            "allowed_updates": ["message"],
+            "allowed_updates": ["message", "callback_query"],
             "drop_pending_updates": False,
+        },
+    )
+
+    llamar(
+        token,
+        "setMyCommands",
+        {
+            "commands": [
+                {"command": "prefectos", "description": "Resultados de prefecto por provincia"},
+                {"command": "estado", "description": "Consultar si recibes avisos"},
+                {"command": "stop", "description": "Dejar de recibir avisos"},
+                {"command": "ayuda", "description": "Ver comandos disponibles"},
+            ],
+            "scope": {"type": "all_private_chats"},
         },
     )
 
