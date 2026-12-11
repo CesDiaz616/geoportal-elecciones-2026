@@ -128,13 +128,12 @@ export default function PanelImpugnaciones({
     return () => ctrl.abort();
   }, [territorioId, dignidad]);
 
-  const opciones = useMemo(
-    () =>
-      [...territorios].sort((a, b) =>
-        a.territorio.localeCompare(b.territorio, "es"),
-      ),
-    [territorios],
-  );
+  const opciones = useMemo(() => {
+    const nivel = dignidad === 17 ? "PROVINCIA" : "CANTON";
+    return [...territorios]
+      .filter((t) => t.nivel === nivel)
+      .sort((a, b) => a.territorio.localeCompare(b.territorio, "es"));
+  }, [territorios, dignidad]);
 
   function cambiarTerritorio(id: string) {
     setTerritorioId(id);
