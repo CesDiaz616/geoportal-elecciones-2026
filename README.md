@@ -89,9 +89,21 @@ Dignidades: 17 prefecto, 18 alcalde, 22 junta parroquial rural.
 
 ## Publicación
 
-Repositorio en GitHub (privado):
-`https://github.com/CesDiaz616/geoportal-elecciones-2026`.
+- Sitio en producción:
+  `https://geoportal-elecciones-2026-nu.vercel.app`.
+- Repositorio público:
+  `https://github.com/CesDiaz616/geoportal-elecciones-2026`.
+- Proyecto de Vercel con **raíz `web/`**: cada push a `main` publica de nuevo.
+- `DATABASE_URL` vive como variable del servidor en Vercel (pooler 6543); no
+  hay claves en el navegador.
+- `/api/estado` sirve como ruta de salud. Un flujo diario de GitHub Actions
+  (`.github/workflows/mantener-base.yml`) evita que Supabase pause la base por
+  inactividad, y `web/vercel.json` deja un cron de respaldo.
 
-El despliegue web sigue pendiente. Ver la guía A (secciones 8 a 10) para
-Vercel. Antes de publicar: aplicar migraciones, cargar datos, definir
-`DATABASE_URL` en Vercel y verificar `npm run build`.
+Para publicar a mano, sin esperar al push:
+
+```bash
+cd web
+npx vercel@latest deploy --prod --yes
+```
+
