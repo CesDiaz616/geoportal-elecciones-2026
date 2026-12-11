@@ -26,10 +26,11 @@ prefectos por provincia y el desempeño de las organizaciones políticas.
 Elecciones/
 ├── capas/                 Datos originales (gpkg y csv). No van a Git.
 ├── db/
-│   ├── migrations/        SQL numerado: 001_esquema, 002_funciones, 003_impugnaciones
+│   ├── migrations/        SQL numerado: 001_esquema, 002_funciones, 003_impugnaciones, 004_telegram
 │   └── aplicar.py         Aplica migraciones pendientes
 ├── scripts/
 │   ├── cargar_datos.py    Carga el GeoPackage en PostGIS
+│   ├── telegram_configurar.py  Configura el webhook y muestra el enlace
 │   └── requirements.txt
 ├── web/                   Sitio Next.js + Leaflet
 └── (documentación local no versionada)
@@ -113,6 +114,51 @@ update elecciones.impugnaciones
 ```
 
 Al cambiar `estado` o `respuesta`, el trigger actualiza `actualizado_en`.
+
+## Avisos por Telegram
+
+Cada impugnación nueva se avisa a los chats suscritos. El mensaje incluye
+folio, dignidad, territorio, candidato, tipo y fecha; **no** incluye el
+detalle, el nombre ni el contacto.
+
+1. Crea el bot con **@BotFather** (`/newbot`). Guarda el token únicamente en
+   `web/.env.local`; nunca lo pegues en un chat, un correo o un commit. Si se
+   expone, usa `/revoke` en BotFather y genera otro.
+2. Añade estas variables a `web/.env.local`:
+
+   ```text
+   TELEGRAM_BOT_TOKEN=<token del bot>
+   TELEGRAM_WEBHOOK_SECRET=<cadena aleatoria de 32 o más caracteres>
+   TELEGRAM_START_CODE=<código corto para el enlace, por ejemplo equipo-2026>
+   SITIO_URL=https://geoportal-elecciones-2026-nu.vercel.app
+   ```
+
+   Para generar el secreto:
+
+   ```powershell
+   .\.venv\Scripts\python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+
+3. Copia `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` y
+   `TELEGRAM_START_CODE` en las variables de Vercel (Production y Preview) y
+   vuelve a desplegar.
+4. Configura el webhook y obtén el enlace:
+
+   ```powershell
+   .\.venv\Scripts\python scripts\telegram_configurar.py
+   ```
+
+   El script lee `web/.env.local`, llama a `setWebhook` con el secreto y
+   muestra `https://t.me/<usuario>?start=<código>`.
+5. Comparte ese enlace con el equipo. Al pulsarlo y pulsar **Iniciar**, el bot
+   guarda el `chat_id` en `elecciones.telegram_suscripciones`; desde ese momento
+   recibe los avisos.
+6. Comandos del bot: `/estado` y `/stop`. Para volver a activar los avisos, se
+   abre otra vez el enlace.
+
+La tabla tiene RLS activo y sin permisos para `anon` ni `authenticated`; solo
+la API con `DATABASE_URL` la lee. El webhook exige la cabecera secreta que
+Telegram envía (`X-Telegram-Bot-Api-Secret-Token`).
 
 ## Seguridad
 

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { NextResponse, connection } from "next/server";
+import { NextResponse, connection, after } from "next/server";
 import { filas, unaFila } from "@/lib/db";
+import { notificarNuevaImpugnacion } from "@/lib/telegram";
 
 const DIGNIDADES = new Map<number, { nivel: "PROVINCIA" | "CANTON"; nombre: string }>([
   [17, { nivel: "PROVINCIA", nombre: "PREFECTO" }],
@@ -197,13 +198,30 @@ export async function POST(request: Request) {
         territorio.territorio,
         territorio.provincia || null,
         territorio.canton || null,
-        candidato || null,        organizacion || null,
+        candidato || null,
+        organizacion || null,
         tipo,
         motivo,
         nombre,
         contacto || null,
         origenHash,
       ],
+    );
+
+    // El aviso de Telegram se envia despues de responder al formulario.
+    after(() =>
+      notificarNuevaImpugnacion({
+        folio: creada.folio,
+        dignidad: dignidad.nombre,
+        nivel: dignidad.nivel,
+        territorio: territorio.territorio,
+        provincia: territorio.provincia || null,
+        canton: territorio.canton || null,
+        candidato: candidato || null,
+        organizacion: organizacion || null,
+        tipo,
+        creado_en: creada.creado_en,
+      }),
     );
 
     return NextResponse.json(
