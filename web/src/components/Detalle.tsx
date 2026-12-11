@@ -10,11 +10,13 @@ export default function Detalle({
   cargando,
   error,
   onCerrar,
+  onImpugnar,
 }: {
   detalle: DetalleTerritorio | null;
   cargando: boolean;
   error: string | null;
   onCerrar: () => void;
+  onImpugnar?: () => void;
 }) {
   return (
     <div className="flex h-full flex-col">
@@ -26,9 +28,18 @@ export default function Detalle({
         >
           ← Volver
         </button>
-        <span className="truncate text-xs text-slate-500">
+        <span className="min-w-0 flex-1 truncate text-xs text-slate-500">
           {detalle?.territorio.territorio ?? "Territorio"}
         </span>
+        {onImpugnar ? (
+          <button
+            type="button"
+            onClick={onImpugnar}
+            className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900"
+          >
+            Impugnar
+          </button>
+        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto p-4">

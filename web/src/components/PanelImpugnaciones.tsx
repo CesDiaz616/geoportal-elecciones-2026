@@ -1,15 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
+import FormularioImpugnacion, { TIPOS } from "@/components/FormularioImpugnacion";
 import type {
-  Candidato,
-  DetalleTerritorio,
   EstadoImpugnacion,
   Impugnacion,
   RespuestaImpugnaciones,
   ResumenImpugnaciones,
   TerritorioTop,
-  TipoImpugnacion,
 } from "@/lib/tipos";
 
 type Props = {
@@ -17,14 +15,6 @@ type Props = {
   territorios: TerritorioTop[];
   onSeleccionar: (id: string) => void;
 };
-
-const TIPOS: { valor: TipoImpugnacion; texto: string }[] = [
-  { valor: "impugnacion", texto: "Impugnación" },
-  { valor: "revision_actas", texto: "Revisión de actas" },
-  { valor: "recuento", texto: "Solicitud de recuento" },
-  { valor: "nulidad", texto: "Nulidad de votos" },
-  { valor: "otra", texto: "Otra observación" },
-];
 
 const ESTADOS: Record<EstadoImpugnacion, { texto: string; clase: string }> = {
   recibida: { texto: "Recibida", clase: "bg-sky-100 text-sky-800" },
@@ -40,9 +30,6 @@ const FECHA = new Intl.DateTimeFormat("es-EC", {
   hour: "2-digit",
   minute: "2-digit",
 });
-
-const CAMPO =
-  "mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-slate-200";
 
 function fecha(valor: string) {
   const d = new Date(valor);
@@ -63,20 +50,7 @@ export default function PanelImpugnaciones({
   const [cargando, setCargando] = useState(true);
   const [errorLista, setErrorLista] = useState<string | null>(null);
   const [recarga, setRecarga] = useState(0);
-
   const [mostrarForm, setMostrarForm] = useState(true);
-  const [territorioId, setTerritorioId] = useState("");
-  const [candidatos, setCandidatos] = useState<Candidato[]>([]);
-  const [candidatoIdx, setCandidatoIdx] = useState("");
-  const [tipo, setTipo] = useState<TipoImpugnacion>("impugnacion");
-  const [motivo, setMotivo] = useState("");
-  const [nombre, setNombre] = useState("");
-  const [contacto, setContacto] = useState("");
-  const [acepta, setAcepta] = useState(false);
-  const [sitioWeb, setSitioWeb] = useState("");
-  const [enviando, setEnviando] = useState(false);
-  const [errorForm, setErrorForm] = useState<string | null>(null);
-  const [exito, setExito] = useState<{ folio: string } | null>(null);
 
   // Lista y totales de la dignidad activa.
   useEffect(() => {
@@ -105,111 +79,6 @@ export default function PanelImpugnaciones({
 
     return () => ctrl.abort();
   }, [dignidad, recarga]);
-
-  // Candidatos del territorio elegido, para poder precisar la observación.
-  useEffect(() => {
-    if (!territorioId) return;
-    const ctrl = new AbortController();
-
-    (async () => {
-      try {
-        const respuesta = await fetch(
-          `/api/territorio/${encodeURIComponent(territorioId)}?dignidad=${dignidad}`,
-          { signal: ctrl.signal },
-        );
-        if (!respuesta.ok) throw new Error("sin detalle");
-        const datos: DetalleTerritorio = await respuesta.json();
-        if (!ctrl.signal.aborted) setCandidatos(datos.candidatos ?? []);
-      } catch {
-        if (!ctrl.signal.aborted) setCandidatos([]);
-      }
-    })();
-
-    return () => ctrl.abort();
-  }, [territorioId, dignidad]);
-
-  const opciones = useMemo(() => {
-    const nivel = dignidad === 17 ? "PROVINCIA" : "CANTON";
-    return [...territorios]
-      .filter((t) => t.nivel === nivel)
-      .sort((a, b) => a.territorio.localeCompare(b.territorio, "es"));
-  }, [territorios, dignidad]);
-
-  function cambiarTerritorio(id: string) {
-    setTerritorioId(id);
-    setCandidatoIdx("");
-    setCandidatos([]);
-  }
-
-  async function enviar(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setErrorForm(null);
-    setExito(null);
-
-    if (!territorioId) {
-      setErrorForm("Selecciona la provincia o el cantón.");
-      return;
-    }
-    if (motivo.trim().length < 20) {
-      setErrorForm("El detalle debe tener al menos 20 caracteres.");
-      return;
-    }
-    if (nombre.trim().length < 3) {
-      setErrorForm("Escribe tu nombre (mínimo 3 caracteres).");
-      return;
-    }
-    if (!acepta) {
-      setErrorForm("Debes aceptar la declaración para registrar la solicitud.");
-      return;
-    }
-
-    const elegido = candidatoIdx === "" ? null : candidatos[Number(candidatoIdx)] ?? null;
-    setEnviando(true);
-    try {
-      const respuesta = await fetch("/api/impugnaciones", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          dignidad,
-          territorio_id: territorioId,
-          tipo,
-          motivo,
-          nombre,
-          contacto,
-          acepta,
-          candidato: elegido?.candidato ?? "",
-          organizacion: elegido?.organizacion ?? "",
-          sitio_web: sitioWeb,
-        }),
-      });
-      const datos = await respuesta.json().catch(() => ({}));
-      if (!respuesta.ok) {
-        setErrorForm(
-          typeof datos.error === "string"
-            ? datos.error
-            : "No se pudo registrar la solicitud.",
-        );
-        return;
-      }
-
-      setExito({ folio: String(datos.folio ?? "") });
-      setTerritorioId("");
-      setCandidatoIdx("");
-      setCandidatos([]);
-      setTipo("impugnacion");
-      setMotivo("");
-      setNombre("");
-      setContacto("");
-      setAcepta(false);
-      setSitioWeb("");
-      setCargando(true);
-      setRecarga((n) => n + 1);
-    } catch {
-      setErrorForm("No se pudo conectar con el servidor. Intenta de nuevo.");
-    } finally {
-      setEnviando(false);
-    }
-  }
 
   const tarjetas = [
     { texto: "Recibidas", valor: resumen?.total ?? 0 },
@@ -256,191 +125,17 @@ export default function PanelImpugnaciones({
         </div>
       </section>
 
-      {exito ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[12px] leading-relaxed text-emerald-900">
-          <p className="font-semibold">Solicitud registrada</p>
-          <p className="mt-1">
-            Guarda el folio{" "}
-            <span className="font-mono font-semibold">{exito.folio}</span> para
-            dar seguimiento. El detalle no se publica.
-          </p>
-          <button
-            type="button"
-            onClick={() => setExito(null)}
-            className="mt-2 text-[11px] font-semibold text-emerald-800 underline"
-          >
-            Cerrar
-          </button>
-        </div>
-      ) : null}
-
       {mostrarForm ? (
-        <form
-          onSubmit={enviar}
-          className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
-        >
-          <div>
-            <label htmlFor="imp-territorio" className="text-[11px] font-medium text-slate-600">
-              {dignidad === 17 ? "Provincia" : "Cantón"}
-            </label>
-            <select
-              id="imp-territorio"
-              value={territorioId}
-              onChange={(e) => cambiarTerritorio(e.target.value)}
-              className={CAMPO}
-              required
-            >
-              <option value="">Selecciona…</option>
-              {opciones.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.nivel === "CANTON" && t.provincia
-                    ? `${t.territorio} · ${t.provincia}`
-                    : t.territorio}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="imp-candidato" className="text-[11px] font-medium text-slate-600">
-              Candidato u organización (opcional)
-            </label>
-            <select
-              id="imp-candidato"
-              value={candidatoIdx}
-              onChange={(e) => setCandidatoIdx(e.target.value)}
-              className={CAMPO}
-              disabled={!territorioId || candidatos.length === 0}
-            >
-              <option value="">
-                {territorioId
-                  ? candidatos.length
-                    ? "No especificar"
-                    : "Sin candidatos disponibles"
-                  : "Elige primero el territorio"}
-              </option>
-              {candidatos.map((c, i) => (
-                <option key={`${c.puesto}-${c.candidato ?? i}`} value={String(i)}>
-                  {[c.candidato, c.organizacion].filter(Boolean).join(" · ") ||
-                    `Opción ${c.puesto}`}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="imp-tipo" className="text-[11px] font-medium text-slate-600">
-              Tipo de solicitud
-            </label>
-            <select
-              id="imp-tipo"
-              value={tipo}
-              onChange={(e) => setTipo(e.target.value as TipoImpugnacion)}
-              className={CAMPO}
-            >
-              {TIPOS.map((t) => (
-                <option key={t.valor} value={t.valor}>
-                  {t.texto}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="imp-motivo" className="text-[11px] font-medium text-slate-600">
-              Detalle de la observación
-            </label>
-            <textarea
-              id="imp-motivo"
-              value={motivo}
-              onChange={(e) => setMotivo(e.target.value)}
-              className={`${CAMPO} min-h-24 resize-y`}
-              maxLength={2000}
-              minLength={20}
-              rows={4}
-              placeholder="Describe el hecho, el acta o el dato que se debe revisar."
-              required
-            />
-            <p className="mt-1 text-[10px] text-slate-400">
-              Mínimo 20 caracteres. No incluyas datos personales de terceros.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="imp-nombre" className="text-[11px] font-medium text-slate-600">
-                Tu nombre
-              </label>
-              <input
-                id="imp-nombre"
-                value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
-                className={CAMPO}
-                maxLength={120}
-                minLength={3}
-                autoComplete="name"
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="imp-contacto" className="text-[11px] font-medium text-slate-600">
-                Contacto (opcional)
-              </label>
-              <input
-                id="imp-contacto"
-                value={contacto}
-                onChange={(e) => setContacto(e.target.value)}
-                className={CAMPO}
-                maxLength={160}
-                autoComplete="email"
-                placeholder="Correo o teléfono"
-              />
-            </div>
-          </div>
-
-          <div className="hidden" aria-hidden="true">
-            <label htmlFor="imp-sitio">Sitio web</label>
-            <input
-              id="imp-sitio"
-              tabIndex={-1}
-              autoComplete="off"
-              value={sitioWeb}
-              onChange={(e) => setSitioWeb(e.target.value)}
-            />
-          </div>
-
-          <label className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-600">
-            <input
-              type="checkbox"
-              checked={acepta}
-              onChange={(e) => setAcepta(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300"
-            />
-            <span>
-              Declaro que la información es veraz y acepto que el equipo la
-              revise. Mi nombre y mi contacto no se publican.
-            </span>
-          </label>
-
-          {errorForm ? (
-            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-800">
-              {errorForm}
-            </p>
-          ) : null}
-
-          <button
-            type="submit"
-            disabled={enviando}
-            className="w-full rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {enviando ? "Registrando…" : "Registrar solicitud"}
-          </button>
-
-          <p className="text-[10px] leading-relaxed text-slate-400">
-            Este registro es informativo y no sustituye una impugnación formal
-            ante el CNE.
-          </p>
-        </form>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <FormularioImpugnacion
+            dignidad={dignidad}
+            territorios={territorios}
+            onRegistrado={() => {
+              setCargando(true);
+              setRecarga((n) => n + 1);
+            }}
+          />
+        </div>
       ) : null}
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">

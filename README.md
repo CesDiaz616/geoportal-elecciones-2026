@@ -16,6 +16,8 @@ prefectos por provincia y el desempeño de las organizaciones políticas.
   el ranking completo por votos absolutos.
 - Pestaña **Impugnaciones** para prefectos y alcaldes: formulario con folio,
   estado y respuesta. El detalle, el nombre y el contacto no se publican.
+- Al tocar una provincia o un cantón en el mapa se abre el mismo formulario
+  como ventana emergente, con el territorio ya seleccionado.
 - API propia sobre PostgreSQL + PostGIS; el navegador nunca recibe credenciales.
 
 ## Estructura
@@ -87,7 +89,9 @@ Dignidades: 17 prefecto, 18 alcalde, 22 junta parroquial rural.
 
 Solo se aceptan **prefectos (17)** y **alcaldes (18)**. La pestaña
 **Impugnaciones** permite registrar una observación, obtener un folio y ver el
-estado y la respuesta publicada.
+estado y la respuesta publicada. El mismo formulario se abre como ventana
+emergente al tocar una provincia o un cantón en el mapa, con el territorio
+elegido ya cargado. No hay clave de edición: basta el nombre del responsable.
 
 - Tabla: `elecciones.impugnaciones` (migración `003_impugnaciones.sql`).
 - Estados: `recibida`, `en_revision`, `aceptada`, `rechazada`.

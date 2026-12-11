@@ -8,6 +8,7 @@ import PanelTerritorios from "@/components/PanelTerritorios";
 import PanelOrganizaciones from "@/components/PanelOrganizaciones";
 import PanelMasVotados from "@/components/PanelMasVotados";
 import PanelImpugnaciones from "@/components/PanelImpugnaciones";
+import ModalImpugnacion from "@/components/ModalImpugnacion";
 import Detalle from "@/components/Detalle";
 import type {
   DetalleTerritorio,
@@ -48,6 +49,7 @@ export default function Geoportal() {
   const [detalleCargando, setDetalleCargando] = useState(false);
   const [detalleError, setDetalleError] = useState<string | null>(null);
   const [reintento, setReintento] = useState(0);
+  const [impugnar, setImpugnar] = useState<string | null>(null);
 
   // Cambiar de dignidad reinicia la vista y dispara la carga.
   const cambiarDignidad = useCallback(
@@ -60,6 +62,7 @@ export default function Geoportal() {
       setDetalle(null);
       setDetalleError(null);
       setDetalleCargando(false);
+      setImpugnar(null);
     },
     [dignidad],
   );
@@ -136,6 +139,17 @@ export default function Geoportal() {
     setDetalleCargando(true);
   }, []);
 
+  // Al tocar el mapa se abre la ficha y, encima, el formulario del territorio.
+  const seleccionarDesdeMapa = useCallback(
+    (id: string) => {
+      seleccionar(id);
+      setImpugnar(id);
+    },
+    [seleccionar],
+  );
+
+  const cerrarImpugnacion = useCallback(() => setImpugnar(null), []);
+
   const cerrarDetalle = useCallback(() => {
     setSeleccionado(null);
     setDetalle(null);
@@ -145,11 +159,11 @@ export default function Geoportal() {
 
   useEffect(() => {
     const alEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") cerrarDetalle();
+      if (e.key === "Escape" && !impugnar) cerrarDetalle();
     };
     window.addEventListener("keydown", alEscape);
     return () => window.removeEventListener("keydown", alEscape);
-  }, [cerrarDetalle]);
+  }, [cerrarDetalle, impugnar]);
 
   const corte = useMemo(() => {
     const ultimo = resumen?.cortes?.[resumen.cortes.length - 1];
@@ -214,7 +228,7 @@ export default function Geoportal() {
             datos={datos}
             metrica={metrica}
             seleccionado={seleccionado}
-            onSeleccionar={seleccionar}
+            onSeleccionar={seleccionarDesdeMapa}
           />
 
           {cargando ? (
@@ -253,6 +267,7 @@ export default function Geoportal() {
               cargando={detalleCargando}
               error={detalleError}
               onCerrar={cerrarDetalle}
+              onImpugnar={seleccionado ? () => setImpugnar(seleccionado) : undefined}
             />
           ) : (
             <>
@@ -341,6 +356,14 @@ export default function Geoportal() {
           )}
         </aside>
       </main>
+
+      <ModalImpugnacion
+        abierto={impugnar !== null}
+        dignidad={dignidad}
+        territorios={territorios}
+        territorioId={impugnar}
+        onCerrar={cerrarImpugnacion}
+      />
     </div>
   );
 }
