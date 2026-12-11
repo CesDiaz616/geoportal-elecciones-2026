@@ -24,7 +24,7 @@ prefectos por provincia y el desempeño de las organizaciones políticas.
 Elecciones/
 ├── capas/                 Datos originales (gpkg y csv). No van a Git.
 ├── db/
-│   ├── migrations/        SQL numerado: 001_esquema, 002_funciones
+│   ├── migrations/        SQL numerado: 001_esquema, 002_funciones, 003_impugnaciones
 │   └── aplicar.py         Aplica migraciones pendientes
 ├── scripts/
 │   ├── cargar_datos.py    Carga el GeoPackage en PostGIS
