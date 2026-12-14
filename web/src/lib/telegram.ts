@@ -3,7 +3,10 @@ import { filas, unaFila } from "@/lib/db";
 import type { DetalleTerritorio } from "@/lib/tipos";
 import { formatear, formatearPorc } from "@/lib/tipos";
 
-const API = "https://api.telegram.org";
+const API =
+  process.env.NODE_ENV !== "production" && process.env.TELEGRAM_API_BASE
+    ? process.env.TELEGRAM_API_BASE.replace(/\/+$/, "")
+    : "https://api.telegram.org";
 
 export type BotonInline = {
   text: string;
@@ -63,6 +66,56 @@ export async function enviarMensaje(
   } catch {
     console.error("telegram: no se pudo conectar con la API");
     return false;
+  }
+}
+
+export type ResultadoEdicion = "ok" | "sin_cambios" | "error";
+
+/**
+ * Edita un mensaje ya enviado. Devuelve "sin_cambios" cuando Telegram rechaza
+ * la edicion porque el texto es identico, y "error" cuando hay que reenviar.
+ */
+export async function editarMensaje(
+  chatId: number | string,
+  messageId: number,
+  texto: string,
+  replyMarkup?: TecladoInline,
+): Promise<ResultadoEdicion> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token || !Number.isInteger(messageId)) return "error";
+
+  const carga: Record<string, unknown> = {
+    chat_id: chatId,
+    message_id: messageId,
+    text: texto,
+    disable_web_page_preview: true,
+  };
+  if (replyMarkup) {
+    carga.reply_markup = replyMarkup;
+  }
+
+  try {
+    const respuesta = await fetch(`${API}/bot${token}/editMessageText`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(carga),
+      signal: AbortSignal.timeout(8_000),
+      cache: "no-store",
+    });
+
+    if (respuesta.ok) return "ok";
+
+    // Telegram responde 400 cuando el texto no cambio; no es un fallo real.
+    const detalle = await respuesta.json().catch(() => null);
+    const descripcion =
+      detalle && typeof detalle.description === "string" ? detalle.description : "";
+    if (descripcion.includes("message is not modified")) return "sin_cambios";
+
+    console.error("telegram: editMessageText respondio", respuesta.status);
+    return "error";
+  } catch {
+    console.error("telegram: no se pudo conectar con la API");
+    return "error";
   }
 }
 
@@ -372,9 +425,12 @@ export function tecladoProvincias(
   return { inline_keyboard: teclado };
 }
 
-export function tecladoOtraProvincia(): TecladoInline {
+export function tecladoResultados(provinciaId: string): TecladoInline {
   return {
-    inline_keyboard: [[{ text: "Elegir otra provincia", callback_data: "pref:lista" }]],
+    inline_keyboard: [
+      [{ text: "🔄 Actualizar", callback_data: `pref:${provinciaId}` }],
+      [{ text: "← Elegir otra provincia", callback_data: "pref:lista" }],
+    ],
   };
 }
 

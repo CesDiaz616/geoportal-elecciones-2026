@@ -3,14 +3,15 @@ import { NextResponse, connection } from "next/server";
 import {
   consultarPrefectoProvincia,
   desactivarSuscripcion,
+  editarMensaje,
   enviarMensaje,
   filtrarProvinciasPorNombre,
   guardarSuscripcion,
   listarProvinciasPrefecto,
   responderCallback,
   suscripcionActiva,
-  tecladoOtraProvincia,
   tecladoProvincias,
+  tecladoResultados,
   textoResultadosPrefecto,
 } from "@/lib/telegram";
 
@@ -29,6 +30,7 @@ type Actualizacion = {
     id?: string;
     from?: { is_bot?: boolean };
     message?: {
+      message_id?: number;
       chat?: { id?: number; type?: string };
     };
     data?: string;
@@ -39,7 +41,7 @@ const ID_PROVINCIA = /^[A-Za-z0-9_-]{1,32}$/;
 
 const AYUDA =
   "Comandos disponibles:\n" +
-  "/prefectos — consultar resultados de prefecto por provincia\n" +
+  "/prefectos — resultados de prefecto por provincia (también /resultados)\n" +
   "/estado — consultar si recibes avisos\n" +
   "/stop — dejar de recibir avisos";
 
@@ -55,8 +57,9 @@ function texto(valor: string | undefined, maximo: number): string | null {
   return limpio ? limpio.slice(0, maximo) : null;
 }
 
-async function enviarSelectorProvincias(
+async function mostrarSelectorProvincias(
   chatId: number,
+  messageId?: number,
   encabezado = "Selecciona una provincia para consultar los resultados de prefecto:",
 ): Promise<void> {
   const provincias = await listarProvinciasPrefecto();
@@ -64,17 +67,25 @@ async function enviarSelectorProvincias(
     await enviarMensaje(chatId, "No hay provincias disponibles por el momento.");
     return;
   }
-  await enviarMensaje(chatId, encabezado, tecladoProvincias(provincias));
+
+  const teclado = tecladoProvincias(provincias);
+  if (messageId) {
+    const resultado = await editarMensaje(chatId, messageId, encabezado, teclado);
+    if (resultado !== "error") return;
+  }
+  await enviarMensaje(chatId, encabezado, teclado);
 }
 
-async function enviarResultadosProvincia(
+async function mostrarResultadosProvincia(
   chatId: number,
   provinciaId: string,
+  messageId?: number,
 ): Promise<void> {
   if (!ID_PROVINCIA.test(provinciaId)) {
     await enviarMensaje(chatId, "Provincia no válida.");
     return;
   }
+
   const detalle = await consultarPrefectoProvincia(provinciaId);
   if (!detalle) {
     await enviarMensaje(
@@ -83,11 +94,14 @@ async function enviarResultadosProvincia(
     );
     return;
   }
-  await enviarMensaje(
-    chatId,
-    textoResultadosPrefecto(detalle),
-    tecladoOtraProvincia(),
-  );
+
+  const texto = textoResultadosPrefecto(detalle);
+  const teclado = tecladoResultados(provinciaId);
+  if (messageId) {
+    const resultado = await editarMensaje(chatId, messageId, texto, teclado);
+    if (resultado !== "error") return;
+  }
+  await enviarMensaje(chatId, texto, teclado);
 }
 
 export async function POST(request: Request) {
@@ -126,11 +140,12 @@ export async function POST(request: Request) {
     try {
       await connection();
       const id = chatId as number;
+      const messageId = callback.message?.message_id;
 
       if (data === "pref:lista") {
-        await enviarSelectorProvincias(id);
+        await mostrarSelectorProvincias(id, messageId);
       } else if (data.startsWith("pref:")) {
-        await enviarResultadosProvincia(id, data.slice("pref:".length));
+        await mostrarResultadosProvincia(id, data.slice("pref:".length), messageId);
       }
 
       return NextResponse.json({ ok: true });
@@ -199,9 +214,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    if (comando === "/prefectos" || comando === "/prefecto") {
+    if (
+      comando === "/prefectos" ||
+      comando === "/prefecto" ||
+      comando === "/resultados"
+    ) {
       if (!argumento) {
-        await enviarSelectorProvincias(id);
+        await mostrarSelectorProvincias(id);
         return NextResponse.json({ ok: true });
       }
 
@@ -209,7 +228,7 @@ export async function POST(request: Request) {
       const coincidencias = filtrarProvinciasPorNombre(provincias, argumento);
 
       if (coincidencias.length === 1) {
-        await enviarResultadosProvincia(id, coincidencias[0].id);
+        await mostrarResultadosProvincia(id, coincidencias[0].id);
       } else if (coincidencias.length > 1) {
         await enviarMensaje(
           id,

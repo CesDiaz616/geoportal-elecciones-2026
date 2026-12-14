@@ -26,7 +26,7 @@ prefectos por provincia y el desempeño de las organizaciones políticas.
 Elecciones/
 ├── capas/                 Datos originales (gpkg y csv). No van a Git.
 ├── db/
-│   ├── migrations/        SQL numerado: 001 a 005 (esquema, impugnaciones, Telegram)
+│   ├── migrations/        SQL numerado: 001 a 006 (esquema, impugnaciones, Telegram)
 │   └── aplicar.py         Aplica migraciones pendientes
 ├── scripts/
 │   ├── cargar_datos.py    Carga el GeoPackage en PostGIS
@@ -161,7 +161,12 @@ Ningún aviso incluye el detalle, el nombre, el contacto ni el hash de IP.
 6. Comparte ese enlace con el equipo. Al pulsarlo y pulsar **Iniciar**, el bot
    guarda el `chat_id` en `elecciones.telegram_suscripciones`; desde ese momento
    recibe los dos avisos.
-7. Comandos del bot: `/prefectos` (muestra las provincias para consultar resultados de prefecto), `/estado` y `/stop`. Para volver a activar los avisos, se abre otra vez el enlace.
+7. Comandos del bot: `/prefectos` (o `/resultados`) muestra las 23 provincias
+   con resultados de prefecto en botones; al elegir una se ven el ganador,
+   todas las candidaturas, la participación y los totales, con botones para
+   actualizar o volver a la lista. También se puede escribir
+   `/prefectos pichincha` para ir directo a esa provincia. `/estado` y `/stop`
+   administran los avisos; para reactivarlos se abre otra vez el enlace.
 
 La tabla tiene RLS activo y sin permisos para `anon` ni `authenticated`; solo
 la API con `DATABASE_URL` la lee. El webhook exige la cabecera secreta que
